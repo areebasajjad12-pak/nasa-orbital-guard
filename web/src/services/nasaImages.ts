@@ -20,9 +20,9 @@ const CURATED_QUERIES: Record<string, { query: string; matchToken?: string }> = 
   'planet:mercury': { query: 'Mercury MESSENGER global', matchToken: 'mercury' },
   'planet:venus': { query: 'Venus Magellan radar global', matchToken: 'venus' },
   'planet:earth': { query: 'Blue Marble Earth Apollo 17', matchToken: 'earth' },
-  'planet:mars': { query: 'Mars global Viking orbiter', matchToken: 'mars' },
+  'planet:mars': { query: 'Mars Viking orbiter', matchToken: 'mars' },
   'planet:jupiter': { query: 'Jupiter Juno spacecraft', matchToken: 'jupiter' },
-  'planet:saturn': { query: 'Saturn Cassini', matchToken: 'saturn' },
+  'planet:saturn': { query: 'Saturn Cassini spacecraft', matchToken: 'saturn' },
   'planet:uranus': { query: 'Uranus Voyager 2', matchToken: 'uranus' },
   'planet:neptune': { query: 'Neptune Voyager 2', matchToken: 'neptune' },
 
@@ -53,9 +53,9 @@ const CURATED_QUERIES: Record<string, { query: string; matchToken?: string }> = 
   'spacecraft:bepicolombo': { query: 'BepiColombo Mercury spacecraft', matchToken: 'bepicolombo' },
 };
 
-// Filter out event photos, monuments, museum exhibits, crowds, or ceremonies.
+// Filter out event photos, monuments, museum exhibits, crowds, posters, or ceremonies.
 const EXCLUDED_WORDS_RE =
-  /\b(monument|projection|crowd|event|museum|ceremony|exhibit|parade|gala|portrait|conference|celebration|ribbon|auditorium|stage|anniversary|press|speaker|visitor|lobby|statue|plaque|logo|patch|banner|concert|lecture|panel|audience|festival|screening|groundbreaking|reception|award|dinner|ribbon-cutting|selfie)\b/i;
+  /\b(monument|projection|crowd|event|museum|ceremony|exhibit|parade|gala|portrait|conference|celebration|ribbon|auditorium|stage|anniversary|press|speaker|visitor|lobby|statue|plaque|logo|patch|banner|poster|concert|lecture|panel|audience|festival|screening|groundbreaking|reception|award|dinner|ribbon-cutting|selfie)\b/i;
 
 const FAMOUS_ASTEROID_TOKENS = [
   'bennu',
@@ -186,10 +186,11 @@ export async function fetchNasaGallery(
         if (!meta || !link?.href || seenUrls.has(link.href)) continue;
 
         const titleRaw = (meta.title ?? '').trim();
-        // Reject irrelevant event, crowd, projection, or monument photos immediately.
-        if (EXCLUDED_WORDS_RE.test(titleRaw)) continue;
-
-        const haystack = `${titleRaw} ${meta.description ?? ''}`.toLowerCase();
+        const descRaw = (meta.description ?? '').trim();
+        const haystack = `${titleRaw} ${descRaw}`.toLowerCase();
+        // Reject irrelevant event, crowd, projection, poster, or monument photos
+        // checking both title AND description.
+        if (EXCLUDED_WORDS_RE.test(titleRaw) || EXCLUDED_WORDS_RE.test(descRaw)) continue;
         if (token && !haystack.includes(token)) continue;
 
         const title = titleRaw || req.name;

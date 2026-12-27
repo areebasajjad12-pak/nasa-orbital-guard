@@ -73,7 +73,7 @@ export function NasaPhotoCard({ request }: NasaPhotoCardProps) {
         <div className="photo-fallback">
           <Radar size={20} color="#7d90ad" />
           <div className="photo-fallback-text">
-            No direct optical image archived &mdash; tracked via radar/orbital telemetry.
+            No direct optical image archived &mdash; tracked via JPL radar &amp; orbital telemetry.
           </div>
         </div>
       ) : (

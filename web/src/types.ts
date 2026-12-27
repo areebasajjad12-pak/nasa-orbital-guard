@@ -87,6 +87,8 @@ export type NeoFilterMode = 'all' | 'hazardous';
 
 export type FocusMode = 'asteroids' | 'satellites' | 'magnetic' | 'overview';
 
+export type ViewReferenceMode = 'ecliptic' | 'helix';
+
 export interface LayerVisibility {
   belts: boolean;
   moons: boolean;

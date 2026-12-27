@@ -20,6 +20,7 @@ import {
   createRadialRingGeometry,
 } from '../lib/textures';
 import { AsteroidBelts } from './AsteroidBelts';
+import { GalacticHelix } from './GalacticHelix';
 import { MagneticField } from './MagneticField';
 import { SpacecraftLayer } from './SpacecraftLayer';
 import type {
@@ -29,6 +30,7 @@ import type {
   NeoFilterMode,
   PlanetaryAsteroid,
   SandboxParams,
+  ViewReferenceMode,
 } from '../types';
 
 interface SpaceSceneProps {
@@ -36,6 +38,7 @@ interface SpaceSceneProps {
   planetaryAsteroids: PlanetaryAsteroid[];
   neoFilter: NeoFilterMode;
   layers: LayerVisibility;
+  viewMode: ViewReferenceMode;
   showAsteroids: boolean;
   showMagnetic: boolean;
   timeScale: number;
@@ -83,30 +86,70 @@ const ATMOSPHERE_FRAGMENT = `
   }
 `;
 
+function MilkyWaySkybox() {
+  const skyTex = useTexture('/textures/milky_way.jpg');
+  useEffect(() => {
+    skyTex.colorSpace = THREE.SRGBColorSpace;
+  }, [skyTex]);
+
+  return (
+    <mesh rotation={[0.42, 0.8, 0.18]} scale={[-1, 1, 1]}>
+      <sphereGeometry args={[480, 48, 32]} />
+      <meshBasicMaterial
+        map={skyTex}
+        color="#c6d4f2"
+        side={THREE.FrontSide}
+        transparent
+        opacity={0.85}
+        depthWrite={false}
+      />
+    </mesh>
+  );
+}
+
 function OrbitRing({
   radius,
-  color = '#5b7699',
-  opacity = 0.18,
+  color = '#7fa6d1',
+  opacity = 0.28,
   tiltZ = 0,
+  gradient = false,
 }: {
   radius: number;
   color?: string;
   opacity?: number;
   tiltZ?: number;
+  gradient?: boolean;
 }) {
-  const points = useMemo(() => {
-    const segments = 128;
+  const { points, vertexColors } = useMemo(() => {
+    const segments = 144;
     const pts: THREE.Vector3[] = [];
+    const cols: THREE.Color[] = [];
+    const base = new THREE.Color(color);
+    const dim = base.clone().multiplyScalar(0.28);
+    const bright = base.clone().lerp(new THREE.Color('#d8eeff'), 0.35);
+
     for (let i = 0; i <= segments; i++) {
       const a = (i / segments) * Math.PI * 2;
       pts.push(new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius));
+      if (gradient) {
+        // Subtle sweeping brightness gradient around the orbit ring
+        const wave = 0.5 + 0.5 * Math.sin(a - 0.65);
+        cols.push(dim.clone().lerp(bright, Math.pow(wave, 1.35)));
+      }
     }
-    return pts;
-  }, [radius]);
+    return { points: pts, vertexColors: gradient ? cols : undefined };
+  }, [radius, color, gradient]);
 
   return (
     <group rotation={[0, 0, tiltZ]}>
-      <Line points={points} color={color} transparent opacity={opacity} lineWidth={1} />
+      <Line
+        points={points}
+        color={gradient ? '#ffffff' : color}
+        vertexColors={vertexColors}
+        transparent
+        opacity={opacity}
+        lineWidth={gradient ? 1.15 : 1}
+      />
     </group>
   );
 }
@@ -293,32 +336,36 @@ function MoonOrbit({
 
 function SunBody({
   data,
-  showLabels,
-  timeScale,
   isSelected,
   onSelect,
   bodyPositions,
 }: {
   data: CelestialBodyData;
-  showLabels: boolean;
-  timeScale: number;
   isSelected: boolean;
   onSelect: (id: string) => void;
   bodyPositions: React.MutableRefObject<Record<string, THREE.Vector3>>;
 }) {
   const [hovered, setHovered] = useState(false);
   const meshRef = useRef<THREE.Mesh>(null);
+  const outerCoronaRef = useRef<THREE.Sprite>(null);
   const sunTex = useTexture(data.texture);
-  const glowTex = useMemo(
-    () => createGlowTexture('rgba(255, 224, 152, 0.92)', 'rgba(255, 138, 42, 0.34)'),
+  const innerGlowTex = useMemo(
+    () => createGlowTexture('rgba(255, 240, 188, 0.96)', 'rgba(255, 164, 58, 0.48)'),
+    []
+  );
+  const outerGlowTex = useMemo(
+    () => createGlowTexture('rgba(255, 182, 92, 0.52)', 'rgba(232, 104, 34, 0.14)'),
     []
   );
 
   useEffect(() => {
     sunTex.colorSpace = THREE.SRGBColorSpace;
     bodyPositions.current.sun = new THREE.Vector3(0, 0, 0);
-    return () => glowTex.dispose();
-  }, [sunTex, glowTex, bodyPositions]);
+    return () => {
+      innerGlowTex.dispose();
+      outerGlowTex.dispose();
+    };
+  }, [sunTex, innerGlowTex, outerGlowTex, bodyPositions]);
 
   useEffect(() => {
     if (hovered) document.body.style.cursor = 'pointer';
@@ -327,8 +374,12 @@ function SunBody({
     };
   }, [hovered]);
 
-  useFrame((_, delta) => {
-    if (meshRef.current) meshRef.current.rotation.y += delta * timeScale * 0.03;
+  useFrame((state, delta) => {
+    if (meshRef.current) meshRef.current.rotation.y += delta * 0.03;
+    if (outerCoronaRef.current) {
+      const pulse = 36 + Math.sin(state.clock.getElapsedTime() * 0.85) * 1.4;
+      outerCoronaRef.current.scale.set(pulse, pulse, 1);
+    }
   });
 
   return (
@@ -348,21 +399,32 @@ function SunBody({
         <sphereGeometry args={[data.sceneRadius, 48, 48]} />
         <meshBasicMaterial map={sunTex} />
       </mesh>
-      <sprite scale={[25, 25, 1]}>
+      {/* Inner hot plasma corona */}
+      <sprite scale={[20, 20, 1]}>
         <spriteMaterial
-          map={glowTex}
+          map={innerGlowTex}
           transparent
-          opacity={0.9}
+          opacity={0.92}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+      </sprite>
+      {/* Outer warm layered corona breathing gently */}
+      <sprite ref={outerCoronaRef} scale={[36, 36, 1]}>
+        <spriteMaterial
+          map={outerGlowTex}
+          transparent
+          opacity={0.62}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
         />
       </sprite>
       <pointLight color="#fff6e8" intensity={6.6} distance={420} decay={0.18} />
-      {showLabels && (hovered || isSelected) && (
-        <Html position={[0, data.sceneRadius + 1.1, 0]} center zIndexRange={[1, 10]}>
-          <div className="label-3d">SUN</div>
-        </Html>
-      )}
+      <Html position={[0, data.sceneRadius + 1.35, 0]} center zIndexRange={[1, 10]}>
+        <div className={`planet-label-subtle ${hovered || isSelected ? 'active' : ''}`}>
+          SUN
+        </div>
+      </Html>
     </group>
   );
 }
@@ -521,6 +583,7 @@ function PlanetBody({
   showMoons,
   showAsteroids,
   showMagnetic,
+  viewMode,
   showLabels,
   timeScale,
   isSelected,
@@ -530,6 +593,7 @@ function PlanetBody({
   onSelectMoon,
   onSelectPlanetaryAsteroid,
   bodyPositions,
+  planetAnglesRef,
   saturnRingTex,
   moonTex,
   asteroidGeos,
@@ -543,6 +607,7 @@ function PlanetBody({
   showMoons: boolean;
   showAsteroids: boolean;
   showMagnetic: boolean;
+  viewMode: ViewReferenceMode;
   showLabels: boolean;
   timeScale: number;
   isSelected: boolean;
@@ -552,6 +617,7 @@ function PlanetBody({
   onSelectMoon: (id: string) => void;
   onSelectPlanetaryAsteroid: (neo: PlanetaryAsteroid) => void;
   bodyPositions: React.MutableRefObject<Record<string, THREE.Vector3>>;
+  planetAnglesRef: React.MutableRefObject<Record<string, number>>;
   saturnRingTex: THREE.Texture;
   moonTex: THREE.Texture;
   asteroidGeos: THREE.BufferGeometry[];
@@ -582,6 +648,7 @@ function PlanetBody({
   useEffect(() => {
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
+    planetAnglesRef.current[data.id] = data.initialAngle;
     if (jupiterAngleRef && data.id === 'jupiter') {
       jupiterAngleRef.current = data.initialAngle;
     }
@@ -607,6 +674,7 @@ function PlanetBody({
   useFrame((_, delta) => {
     const simDelta = delta * timeScale;
     angleRef.current += simDelta * data.speed;
+    planetAnglesRef.current[data.id] = angleRef.current;
     if (jupiterAngleRef && data.id === 'jupiter') {
       jupiterAngleRef.current = angleRef.current;
     }
@@ -629,8 +697,17 @@ function PlanetBody({
     <>
       <OrbitRing
         radius={data.orbitRadius}
-        color={isSelected || hovered ? '#88d5ee' : '#6d86a8'}
-        opacity={isSelected ? 0.42 : hovered ? 0.3 : 0.14}
+        color={isSelected || hovered ? '#9de4f5' : '#85a9d4'}
+        opacity={
+          isSelected
+            ? 0.62
+            : hovered
+            ? 0.48
+            : viewMode === 'helix'
+            ? 0.16
+            : 0.34
+        }
+        gradient={!isSelected && !hovered}
       />
       <group
         ref={groupRef}
@@ -732,11 +809,11 @@ function PlanetBody({
           />
         ))}
 
-        {showLabels && (hovered || isSelected) && (
-          <Html position={[0, data.sceneRadius + 0.85, 0]} center zIndexRange={[1, 10]}>
-            <div className="label-3d">{data.name.toUpperCase()}</div>
-          </Html>
-        )}
+        <Html position={[0, data.sceneRadius + 0.95, 0]} center zIndexRange={[1, 10]}>
+          <div className={`planet-label-subtle ${hovered || isSelected ? 'active' : ''}`}>
+            {data.name.toUpperCase()}
+          </div>
+        </Html>
       </group>
     </>
   );
@@ -889,11 +966,11 @@ function EarthSystem({
         </>
       )}
 
-      {showLabels && (hovered || isSelected) && (
-        <Html position={[0, EARTH_RADIUS + 0.85, 0]} center zIndexRange={[1, 10]}>
-          <div className="label-3d">EARTH</div>
-        </Html>
-      )}
+      <Html position={[0, EARTH_RADIUS + 0.95, 0]} center zIndexRange={[1, 10]}>
+        <div className={`planet-label-subtle ${hovered || isSelected ? 'active' : ''}`}>
+          EARTH
+        </div>
+      </Html>
     </group>
   );
 }
@@ -1486,6 +1563,7 @@ function SandboxAsteroid({
 function CameraController({
   cameraMode,
   cameraTrigger,
+  viewMode,
   selectedAsteroid,
   selectedPlanetaryAsteroid,
   selectedBodyId,
@@ -1496,6 +1574,7 @@ function CameraController({
 }: {
   cameraMode: CameraTargetMode;
   cameraTrigger: number;
+  viewMode: ViewReferenceMode;
   selectedAsteroid: Asteroid | null;
   selectedPlanetaryAsteroid: PlanetaryAsteroid | null;
   selectedBodyId: string | null;
@@ -1506,20 +1585,50 @@ function CameraController({
 }) {
   const { camera } = useThree();
   const controlsRef = useRef<OrbitControlsImpl>(null);
-  const desiredPos = useRef(new THREE.Vector3(0, 74, 158));
-  const desiredTarget = useRef(new THREE.Vector3(0, 0, 0));
+  const desiredPos = useRef(new THREE.Vector3(30, 32, 186));
+  const desiredTarget = useRef(new THREE.Vector3(-8, -16, 8));
   const isAnimating = useRef(false);
+  const introActive = useRef(true);
+  const introElapsed = useRef(0);
+  const introStartPos = useMemo(() => new THREE.Vector3(22, 8.5, 28), []);
+  const introStartTarget = useMemo(() => new THREE.Vector3(8, 0, -2), []);
+  const introEndPos = useMemo(
+    () => (viewMode === 'helix' ? new THREE.Vector3(30, 32, 186) : new THREE.Vector3(0, 74, 158)),
+    [viewMode]
+  );
+  const introEndTarget = useMemo(
+    () => (viewMode === 'helix' ? new THREE.Vector3(-8, -16, 8) : new THREE.Vector3(0, 0, 0)),
+    [viewMode]
+  );
   const prevTrackPos = useRef<THREE.Vector3 | null>(null);
   const trackingKey = useRef<string | null>(null);
+  const firstRunRef = useRef(true);
 
   useEffect(() => {
+    // Allow the smooth 2.5s cinematic landing intro to play undisturbed on initial mount.
+    if (firstRunRef.current) {
+      firstRunRef.current = false;
+      camera.position.copy(introStartPos);
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(introStartTarget);
+        controlsRef.current.update();
+      }
+      return;
+    }
+
+    introActive.current = false;
     const [ex, ey, ez] = EARTH_POS;
     trackingKey.current = null;
     prevTrackPos.current = null;
 
     if (cameraMode === 'solar') {
-      desiredTarget.current.set(0, 0, 0);
-      desiredPos.current.set(0, 74, 158);
+      if (viewMode === 'helix') {
+        desiredTarget.current.set(-8, -16, 8);
+        desiredPos.current.set(30, 32, 186);
+      } else {
+        desiredTarget.current.set(0, 0, 0);
+        desiredPos.current.set(0, 74, 158);
+      }
       isAnimating.current = true;
     } else if (cameraMode === 'belt') {
       // Sweeping overview of the Main Asteroid Belt between Mars (51) and Jupiter (70)
@@ -1630,6 +1739,18 @@ function CameraController({
   useFrame((_, delta) => {
     if (!controlsRef.current) return;
 
+    // One-time ~2.5s cinematic ease-out fly-out past the inner planets on initial load.
+    if (introActive.current) {
+      introElapsed.current += Math.min(delta, 0.05);
+      const u = Math.min(1, introElapsed.current / 2.5);
+      const eased = 1 - Math.pow(1 - u, 3);
+      camera.position.lerpVectors(introStartPos, introEndPos, eased);
+      controlsRef.current.target.lerpVectors(introStartTarget, introEndTarget, eased);
+      controlsRef.current.update();
+      if (u >= 1) introActive.current = false;
+      return;
+    }
+
     if (trackingKey.current && prevTrackPos.current) {
       const livePos = bodyPositions.current[trackingKey.current];
       if (livePos) {
@@ -1665,6 +1786,7 @@ function CameraController({
       minDistance={1.6}
       maxDistance={320}
       onStart={() => {
+        introActive.current = false;
         isAnimating.current = false;
       }}
     />
@@ -1676,6 +1798,7 @@ function SolarSystemContent({
   planetaryAsteroids,
   neoFilter,
   layers,
+  viewMode,
   showAsteroids,
   showMagnetic,
   timeScale,
@@ -1698,6 +1821,7 @@ function SolarSystemContent({
   cameraTrigger,
 }: SpaceSceneProps) {
   const bodyPositions = useRef<Record<string, THREE.Vector3>>({});
+  const planetAnglesRef = useRef<Record<string, number>>({});
   const jupiterAngleRef = useRef(BODY_BY_ID.jupiter.initialAngle);
 
   const [saturnRingTex, asteroidAlbedo, asteroidBump, moonTex] = useTexture([
@@ -1744,6 +1868,7 @@ function SolarSystemContent({
   return (
     <>
       <color attach="background" args={['#02040a']} />
+      <MilkyWaySkybox />
       {/* Low ambient fill so planetary & crater night sides stay genuinely dark and cinematic */}
       <ambientLight intensity={0.075} color="#7d9ac4" />
       <hemisphereLight args={['#8fb2e3', '#05080f', 0.06]} />
@@ -1752,11 +1877,15 @@ function SolarSystemContent({
 
       <SunBody
         data={sunData}
-        showLabels={layers.labels}
-        timeScale={timeScale}
         isSelected={selectedBodyId === 'sun'}
         onSelect={onSelectBody}
         bodyPositions={bodyPositions}
+      />
+
+      <GalacticHelix
+        visible={viewMode === 'helix'}
+        timeScale={timeScale}
+        planetAnglesRef={planetAnglesRef}
       />
 
       <AsteroidBelts
@@ -1783,6 +1912,7 @@ function SolarSystemContent({
           showMoons={layers.moons}
           showAsteroids={showAsteroids}
           showMagnetic={showMagnetic}
+          viewMode={viewMode}
           showLabels={layers.labels}
           timeScale={timeScale}
           isSelected={selectedBodyId === planet.id}
@@ -1792,6 +1922,7 @@ function SolarSystemContent({
           onSelectMoon={onSelectMoon}
           onSelectPlanetaryAsteroid={onSelectPlanetaryAsteroid}
           bodyPositions={bodyPositions}
+          planetAnglesRef={planetAnglesRef}
           saturnRingTex={saturnRingTex}
           moonTex={moonTex}
           asteroidGeos={asteroidGeos}
@@ -1803,8 +1934,15 @@ function SolarSystemContent({
 
       <OrbitRing
         radius={EARTH_POS[0]}
-        color={selectedBodyId === 'earth' ? '#88e0f5' : '#67d5f0'}
-        opacity={selectedBodyId === 'earth' ? 0.36 : 0.2}
+        color={selectedBodyId === 'earth' ? '#9eeeff' : '#7acde6'}
+        opacity={
+          selectedBodyId === 'earth'
+            ? 0.6
+            : viewMode === 'helix'
+            ? 0.18
+            : 0.38
+        }
+        gradient={selectedBodyId !== 'earth'}
       />
 
       <group position={EARTH_POS}>
@@ -1870,6 +2008,7 @@ function SolarSystemContent({
       <CameraController
         cameraMode={cameraMode}
         cameraTrigger={cameraTrigger}
+        viewMode={viewMode}
         selectedAsteroid={selectedAsteroid}
         selectedPlanetaryAsteroid={selectedPlanetaryAsteroid}
         selectedBodyId={selectedBodyId}
@@ -1886,16 +2025,17 @@ export function SpaceScene(props: SpaceSceneProps) {
   return (
     <Canvas
       camera={{
-        position: [0, 74, 158],
+        position: [20, 7.2, 24],
         fov: 44,
         near: 0.1,
-        far: 800,
+        far: 900,
       }}
       dpr={[1, 1.75]}
       gl={{
         antialias: true,
         powerPreference: 'high-performance',
         toneMapping: THREE.ACESFilmicToneMapping,
+        preserveDrawingBuffer: true,
       }}
       onPointerMissed={() => {
         props.onSelectAsteroid(null);

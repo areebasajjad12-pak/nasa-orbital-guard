@@ -12,6 +12,7 @@ import type {
   NeoFilterMode,
   PlanetaryAsteroid,
   SandboxParams,
+  ViewReferenceMode,
 } from './types';
 
 interface TourStep {
@@ -54,8 +55,9 @@ export default function App() {
   const [model, setModel] = useState<ModelPayload | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Calm default landing view: zero active focus modes until the user selects one.
+  // Calm default landing view: zero active focus modes, Galactic Helix motion enabled.
   const [activeModes, setActiveModes] = useState<FocusMode[]>([]);
+  const [viewMode, setViewMode] = useState<ViewReferenceMode>('helix');
   const [neoFilter, setNeoFilter] = useState<NeoFilterMode>('all');
 
   const [isPlaying, setIsPlaying] = useState(true);
@@ -81,6 +83,7 @@ export default function App() {
 
   const [tourActive, setTourActive] = useState(false);
   const [tourStepIndex, setTourStepIndex] = useState(0);
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
 
   const [sandbox, setSandbox] = useState<SandboxParams>({
     diameterM: 280,
@@ -114,7 +117,18 @@ export default function App() {
         setLoadError(err.message);
       });
 
-    return () => {
+    const showWelcome =
+    !welcomeDismissed &&
+    activeModes.length === 0 &&
+    !selectedBodyId &&
+    !selectedMoonId &&
+    !selectedAsteroid &&
+    !selectedPlanetaryAsteroid &&
+    !selectedCraftId &&
+    !tourActive &&
+    !reportOpen;
+
+  return () => {
       active = false;
     };
   }, []);
@@ -157,7 +171,9 @@ export default function App() {
     );
   }, [asteroids]);
 
-  const timeScale = isPlaying ? simSpeed : 0;
+  // Boost base orbital motion noticeably in Galactic Helix mode so spirals and
+  // streaks read dramatically within the first 2 seconds of load.
+  const timeScale = isPlaying ? simSpeed * (viewMode === 'helix' ? 4.2 : 1) : 0;
 
   const clearSelection = useCallback(() => {
     setSelectedAsteroid(null);
@@ -175,6 +191,7 @@ export default function App() {
   }, []);
 
   const handleToggleFocusMode = (mode: FocusMode) => {
+    setWelcomeDismissed(true);
     setTourActive(false);
     setReportOpen(false);
     setActiveModes((prev) => {
@@ -224,6 +241,20 @@ export default function App() {
 
       return next;
     });
+  };
+
+  const handleChangeViewMode = (mode: ViewReferenceMode) => {
+    setViewMode(mode);
+    if (
+      !selectedBodyId &&
+      !selectedMoonId &&
+      !selectedAsteroid &&
+      !selectedPlanetaryAsteroid &&
+      !selectedCraftId
+    ) {
+      setCameraMode('solar');
+      setCameraTrigger((prev) => prev + 1);
+    }
   };
 
   const handleResetView = () => {
@@ -278,10 +309,22 @@ export default function App() {
         setTourActive(false);
       }
     }, TOUR_STEPS[tourStepIndex].durationMs);
-    return () => window.clearTimeout(timeout);
+    const showWelcome =
+    !welcomeDismissed &&
+    activeModes.length === 0 &&
+    !selectedBodyId &&
+    !selectedMoonId &&
+    !selectedAsteroid &&
+    !selectedPlanetaryAsteroid &&
+    !selectedCraftId &&
+    !tourActive &&
+    !reportOpen;
+
+  return () => window.clearTimeout(timeout);
   }, [tourActive, tourStepIndex, applyTourStop]);
 
   const handleStartTour = () => {
+    setWelcomeDismissed(true);
     setTourStepIndex(0);
     setTourActive(true);
   };
@@ -490,8 +533,58 @@ export default function App() {
     }
   };
 
+  // Global keyboard shortcuts: Space (play/pause), R (reset view), 1-4 (focus modes), Esc (close panel).
+  useEffect(() => {
+    const modeKeys: Record<string, FocusMode> = {
+      '1': 'asteroids',
+      '2': 'satellites',
+      '3': 'magnetic',
+      '4': 'overview',
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setIsPlaying((prev) => !prev);
+      } else if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        handleResetView();
+      } else if (modeKeys[e.key]) {
+        e.preventDefault();
+        handleToggleFocusMode(modeKeys[e.key]);
+      } else if (e.key === 'Escape') {
+        if (reportOpen) {
+          setReportOpen(false);
+        } else if (tourActive) {
+          setTourActive(false);
+        } else {
+          clearSelection();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   if (loadError) {
-    return (
+    const showWelcome =
+    !welcomeDismissed &&
+    activeModes.length === 0 &&
+    !selectedBodyId &&
+    !selectedMoonId &&
+    !selectedAsteroid &&
+    !selectedPlanetaryAsteroid &&
+    !selectedCraftId &&
+    !tourActive &&
+    !reportOpen;
+
+  return (
       <div
         style={{
           height: '100vh',
@@ -515,6 +608,17 @@ export default function App() {
     );
   }
 
+  const showWelcome =
+    !welcomeDismissed &&
+    activeModes.length === 0 &&
+    !selectedBodyId &&
+    !selectedMoonId &&
+    !selectedAsteroid &&
+    !selectedPlanetaryAsteroid &&
+    !selectedCraftId &&
+    !tourActive &&
+    !reportOpen;
+
   return (
     <div className="app-shell">
       <div className="scene-layer">
@@ -523,6 +627,7 @@ export default function App() {
           planetaryAsteroids={planetaryAsteroids}
           neoFilter={neoFilter}
           layers={layers}
+          viewMode={viewMode}
           showAsteroids={showAsteroids}
           showMagnetic={showMagnetic}
           timeScale={timeScale}
@@ -553,6 +658,8 @@ export default function App() {
         hazardousCount={hazardousCount}
         activeModes={activeModes}
         onToggleMode={handleToggleFocusMode}
+        viewMode={viewMode}
+        onChangeViewMode={handleChangeViewMode}
         onResetView={handleResetView}
         neoFilter={neoFilter}
         onChangeNeoFilter={handleChangeNeoFilter}
@@ -599,6 +706,8 @@ export default function App() {
         onStopTour={() => setTourActive(false)}
         reportOpen={reportOpen}
         onToggleReport={setReportOpen}
+        showWelcome={showWelcome}
+        onDismissWelcome={() => setWelcomeDismissed(true)}
         metrics={model?.metrics ?? null}
       />
     </div>

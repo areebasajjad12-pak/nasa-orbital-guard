@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  Camera,
   Compass,
   Crosshair,
   Flame,
@@ -33,6 +34,7 @@ import type {
   NeoFilterMode,
   PlanetaryAsteroid,
   SandboxParams,
+  ViewReferenceMode,
 } from '../types';
 
 export type SearchSelection =
@@ -58,6 +60,8 @@ interface HudOverlayProps {
   hazardousCount: number;
   activeModes: FocusMode[];
   onToggleMode: (mode: FocusMode) => void;
+  viewMode: ViewReferenceMode;
+  onChangeViewMode: (mode: ViewReferenceMode) => void;
   onResetView: () => void;
   neoFilter: NeoFilterMode;
   onChangeNeoFilter: (filter: NeoFilterMode) => void;
@@ -104,6 +108,8 @@ interface HudOverlayProps {
   onStopTour: () => void;
   reportOpen: boolean;
   onToggleReport: (open: boolean) => void;
+  showWelcome: boolean;
+  onDismissWelcome: () => void;
   metrics: ModelMetrics | null;
 }
 
@@ -114,6 +120,25 @@ const FOCUS_MODES: { id: FocusMode; label: string; icon: typeof Orbit }[] = [
   { id: 'overview', label: 'Planet Overview', icon: Globe },
 ];
 
+const SANDBOX_PRESETS: { label: string; params: SandboxParams }[] = [
+  {
+    label: 'Apophis Flyby',
+    params: { diameterM: 370, velocityKmh: 30000, missDistanceKm: 500000 },
+  },
+  {
+    label: 'Chelyabinsk-Class',
+    params: { diameterM: 20, velocityKmh: 69000, missDistanceKm: 1000000 },
+  },
+  {
+    label: 'City-Killer',
+    params: { diameterM: 140, velocityKmh: 72000, missDistanceKm: 2500000 },
+  },
+  {
+    label: 'Safe Pass',
+    params: { diameterM: 35, velocityKmh: 28000, missDistanceKm: 52000000 },
+  },
+];
+
 export function HudOverlay({
   asteroids,
   planetaryAsteroids,
@@ -121,6 +146,8 @@ export function HudOverlay({
   hazardousCount,
   activeModes,
   onToggleMode,
+  viewMode,
+  onChangeViewMode,
   onResetView,
   neoFilter,
   onChangeNeoFilter,
@@ -167,6 +194,8 @@ export function HudOverlay({
   onStopTour,
   reportOpen,
   onToggleReport,
+  showWelcome,
+  onDismissWelcome,
   metrics,
 }: HudOverlayProps) {
   const isSandboxHazard = sandboxHazardProb >= 0.5;
@@ -361,6 +390,21 @@ export function HudOverlay({
               >
                 <Compass size={14} />
                 {tourActive ? 'Stop Tour' : 'Tour'}
+              </button>
+              <button
+                className="jump-btn snapshot-btn"
+                title="Download PNG snapshot"
+                aria-label="Download PNG snapshot"
+                onClick={() => {
+                  const canvas = document.querySelector('canvas');
+                  if (!canvas) return;
+                  const link = document.createElement('a');
+                  link.download = 'orbitalguard-snapshot.png';
+                  link.href = canvas.toDataURL('image/png');
+                  link.click();
+                }}
+              >
+                <Camera size={14} />
               </button>
             </div>
           </div>
@@ -686,6 +730,19 @@ export function HudOverlay({
                   </button>
                 </div>
 
+                {/* 1-click real-world Threat Sandbox presets */}
+                <div className="preset-grid">
+                  {SANDBOX_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      className="preset-btn"
+                      onClick={() => onChangeSandbox(preset.params)}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="divider" />
 
                 <div className="slider-group">
@@ -879,8 +936,50 @@ export function HudOverlay({
           </div>
         </div>
 
-        {/* Bottom Segmented Focus Mode Dock + Reset View + Minimal Time Pill */}
+        {/* Minimal Welcome Action Prompt (disappears on click, Tour, or any Focus Mode) */}
+        {showWelcome && (
+          <div className="welcome-wrap">
+            <div className="glass-panel welcome-card hud-interactive">
+              <div className="eyebrow">OrbitalGuard Observatory</div>
+              <div className="welcome-hero-badge">
+                155 Live NASA NEOs &bull; ML Hazard Predictor &bull; Real JPL Spacecraft
+              </div>
+              <div className="welcome-actions">
+                <button
+                  className="focus-btn welcome-primary"
+                  onClick={() => {
+                    onDismissWelcome();
+                    onStartTour();
+                  }}
+                >
+                  <Compass size={13} />
+                  Start Guided Tour
+                </button>
+                <button className="focus-btn welcome-tour" onClick={onDismissWelcome}>
+                  Explore
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Segmented Focus Mode Dock + Ecliptic/Helix Toggle + Minimal Time Pill */}
         <div className="bottom-bar dock-bar">
+          <div className="glass-panel filter-toggle hud-interactive">
+            <button
+              className={`filter-btn ${viewMode === 'ecliptic' ? 'active' : ''}`}
+              onClick={() => onChangeViewMode('ecliptic')}
+            >
+              Ecliptic
+            </button>
+            <button
+              className={`filter-btn helix-btn ${viewMode === 'helix' ? 'active' : ''}`}
+              onClick={() => onChangeViewMode('helix')}
+            >
+              Galactic Helix
+            </button>
+          </div>
+
           <div className="glass-panel mode-dock hud-interactive">
             {FOCUS_MODES.map(({ id, label, icon: Icon }) => {
               const isActive = activeModes.includes(id);
@@ -897,8 +996,8 @@ export function HudOverlay({
               );
             })}
             <span className="dock-divider" />
-            <span className="dock-count" title="Up to 2 Focus Modes can be combined">
-              {activeModes.length}/2
+            <span className="dock-count" title="Combine up to 2 modes">
+              Modes: {activeModes.length}/2
             </span>
             <button className="dock-btn reset-btn" onClick={onResetView}>
               <RotateCcw size={13} />
