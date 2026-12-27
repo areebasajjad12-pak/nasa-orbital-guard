@@ -1,18 +1,80 @@
-import { Suspense, useMemo } from 'react';
+import { Component, Suspense, useMemo, type ReactNode } from 'react';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { getSpacecraftTextures } from '../lib/spacecraftTextures';
 
-// Optional drop-in registry for official NASA 3D Resources .glb files placed
-// inside web/public/models/. Leave empty to use built-in PBR miniatures with
-// zero 404 requests. Example:
-//   jwst: { url: '/models/jwst.glb', scale: 0.08 },
-const GLB_MODEL_REGISTRY: Record<string, { url: string; scale: number }> = {};
+interface GlbModelConfig {
+  url: string;
+  targetSize: number;
+  rotation?: [number, number, number];
+}
 
-function GlbSpacecraft({ url, scale }: { url: string; scale: number }) {
-  const { scene } = useGLTF(url);
-  const cloned = useMemo(() => scene.clone(), [scene]);
-  return <primitive object={cloned} scale={scale} />;
+// Official public-domain NASA 3D Resources models stored locally in web/public/models/.
+// Every loaded model is automatically centered and normalized to targetSize via Box3.
+const GLB_MODEL_REGISTRY: Record<string, GlbModelConfig> = {
+  iss: { url: '/models/iss.glb', targetSize: 1.05, rotation: [0.1, 0.4, 0.08] },
+  hubble: { url: '/models/hubble.glb', targetSize: 0.72, rotation: [0.15, 0.6, 0.12] },
+  jwst: { url: '/models/jwst.glb', targetSize: 0.92, rotation: [0.12, 0.65, 0.08] },
+  juno: { url: '/models/juno.glb', targetSize: 1.15, rotation: [0.22, 0.3, 0.08] },
+  cassini: { url: '/models/cassini.glb', targetSize: 0.85, rotation: [0.15, 0.4, -0.1] },
+  mro: { url: '/models/mro.glb', targetSize: 0.68, rotation: [0.18, 0.5, 0.08] },
+  voyager1: { url: '/models/voyager.glb', targetSize: 1.35, rotation: [0.2, -0.4, 0.12] },
+  voyager2: { url: '/models/voyager.glb', targetSize: 1.35, rotation: [0.2, 0.5, -0.1] },
+};
+
+class ModelErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
+function GlbSpacecraft({ config }: { config: GlbModelConfig }) {
+  const { scene } = useGLTF(config.url);
+
+  const { cloned, scale, offset } = useMemo(() => {
+    const copy = scene.clone(true);
+    copy.updateMatrixWorld(true);
+
+    // Ensure dark/metallic spacecraft stay crisp against deep-space shadows
+    copy.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.castShadow = false;
+        child.receiveShadow = false;
+      }
+    });
+
+    const box = new THREE.Box3().setFromObject(copy);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const maxDim = Math.max(size.x, size.y, size.z, 0.0001);
+    const s = config.targetSize / maxDim;
+    return {
+      cloned: copy,
+      scale: s,
+      offset: new THREE.Vector3(-center.x * s, -center.y * s, -center.z * s),
+    };
+  }, [scene, config.targetSize]);
+
+  return (
+    <group rotation={config.rotation ?? [0, 0, 0]}>
+      <primitive object={cloned} scale={scale} position={[offset.x, offset.y, offset.z]} />
+    </group>
+  );
 }
 
 function ParabolicDish({
@@ -148,7 +210,6 @@ function PrimitiveSpacecraft({ id, color }: { id: string; color: string }) {
             />
           </mesh>
         ))}
-        {/* Golden hexagonal beryllium primary mirror */}
         <mesh position={[0, 0.145, -0.02]} rotation={[Math.PI / 2, 0, 0]}>
           <cylinderGeometry args={[0.14, 0.14, 0.022, 6]} />
           <meshStandardMaterial
@@ -313,12 +374,16 @@ function PrimitiveSpacecraft({ id, color }: { id: string; color: string }) {
 
 export function SpacecraftModel({ id, color }: { id: string; color: string }) {
   const glb = GLB_MODEL_REGISTRY[id];
+  const fallback = <PrimitiveSpacecraft id={id} color={color} />;
+
   if (glb) {
     return (
-      <Suspense fallback={<PrimitiveSpacecraft id={id} color={color} />}>
-        <GlbSpacecraft url={glb.url} scale={glb.scale} />
-      </Suspense>
+      <ModelErrorBoundary fallback={fallback}>
+        <Suspense fallback={fallback}>
+          <GlbSpacecraft config={glb} />
+        </Suspense>
+      </ModelErrorBoundary>
     );
   }
-  return <PrimitiveSpacecraft id={id} color={color} />;
+  return fallback;
 }

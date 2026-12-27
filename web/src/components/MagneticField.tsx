@@ -25,12 +25,14 @@ const DIPOLE_LINE_FRAG = `
   uniform float uSpeed;
   varying float vProgress;
   void main() {
-    float wave = sin((vProgress - uTime * uSpeed) * 6.2831853 * 2.0);
+    // vProgress runs 0 (North pole) -> 1 (South pole); adding uTime pushes pulses
+    // from South pole (1) out through space and back into the North pole (0).
+    float wave = sin((vProgress + uTime * uSpeed) * 6.2831853 * 2.0);
     float pulse = pow(max(0.0, wave), 4.0);
     // Fade gracefully right inside the poles
     float ends = smoothstep(0.0, 0.08, vProgress) * smoothstep(1.0, 0.92, vProgress);
-    float alpha = (uBaseOpacity + pulse * 0.58) * ends;
-    vec3 col = mix(uColor, vec3(1.0), pulse * 0.35);
+    float alpha = (uBaseOpacity + pulse * 0.62) * ends;
+    vec3 col = mix(uColor, vec3(1.0), pulse * 0.38);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -106,7 +108,9 @@ const AURORA_PALETTES: Record<string, [string, string]> = {
 export function MagneticField({ planetId, radius, color, tiltDeg }: MagneticFieldProps) {
   const bowShockRef = useRef<THREE.Group>(null);
   const pointsRef = useRef<THREE.Points>(null);
-  const worldPos = useMemo(() => new THREE.Vector3(), []);
+  const sunLocal = useMemo(() => new THREE.Vector3(), []);
+  const bowQuat = useMemo(() => new THREE.Quaternion(), []);
+  const plusX = useMemo(() => new THREE.Vector3(1, 0, 0), []);
 
   const hasAurora = planetId === 'earth' || planetId === 'jupiter' || planetId === 'saturn';
 
@@ -267,24 +271,29 @@ export function MagneticField({ planetId, radius, color, tiltDeg }: MagneticFiel
     bowUniforms.uTime.value = t;
     auroraUniforms.uTime.value = t;
 
-    // Animate particles smoothly pole-to-pole along dipole curves
+    // Animate particles continuously from South magnetic pole (thetaMax) out through
+    // equatorial space and back into the North magnetic pole (thetaMin).
     const attr = particleGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < curves.length; i++) {
       const c = curves[i];
       const u = (c.phase + t * c.speed) % 1;
-      const theta = c.thetaMin + u * (c.thetaMax - c.thetaMin);
+      const theta = c.thetaMax - u * (c.thetaMax - c.thetaMin);
       const s = Math.sin(theta);
       const r = c.L * s * s;
       attr.setXYZ(i, r * s * Math.cos(c.phi), r * Math.cos(theta), r * s * Math.sin(c.phi));
     }
     attr.needsUpdate = true;
 
-    // Orient the solar wind bow-shock shell toward the Sun at (0, 0, 0)
-    if (bowShockRef.current) {
-      bowShockRef.current.getWorldPosition(worldPos);
-      const angleToSun = Math.atan2(-worldPos.z, -worldPos.x);
-      // Convert to local rotation so +X points sunward
-      bowShockRef.current.rotation.set(0, -angleToSun, 0);
+    // Orient bow-shock dome (+X) accurately toward the Sun at (0, 0, 0) in parent-local space
+    // so tilted planets (Earth, Saturn, Uranus, Neptune) always face the solar wind properly.
+    if (bowShockRef.current && bowShockRef.current.parent) {
+      sunLocal.set(0, 0, 0);
+      bowShockRef.current.parent.worldToLocal(sunLocal);
+      if (sunLocal.lengthSq() > 1e-6) {
+        sunLocal.normalize();
+        bowQuat.setFromUnitVectors(plusX, sunLocal);
+        bowShockRef.current.quaternion.copy(bowQuat);
+      }
     }
   });
 
