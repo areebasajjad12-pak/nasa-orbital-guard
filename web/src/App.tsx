@@ -1,53 +1,71 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HudOverlay, type SearchSelection } from './components/HudOverlay';
+import {
+  Compass,
+  Globe,
+  Magnet,
+  Orbit,
+  Pause,
+  Play,
+  RotateCcw,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { InspectorCard, type InspectorData } from './components/InspectorCard';
 import { SpaceScene } from './components/SpaceScene';
+import { MAJOR_MOONS, MOON_BY_ID, SPACECRAFT_BY_ID, SPACECRAFT_LIST } from './data/catalog';
+import { EXOPLANET_BY_ID, EXOPLANET_SYSTEMS } from './data/exoplanets';
+import { BODY_ORIGIN, MOON_ORIGIN, extractAsteroidDiscovery } from './data/origins';
+import { BODY_BY_ID, CELESTIAL_BODIES } from './data/solarSystem';
 import { predictHazardProbability } from './lib/ml';
 import type {
   Asteroid,
   CameraTargetMode,
-  DeflectionResult,
-  FocusMode,
   LayerVisibility,
   ModelPayload,
-  NeoFilterMode,
   PlanetaryAsteroid,
   SandboxParams,
   ViewReferenceMode,
 } from './types';
 
-interface TourStep {
-  title: string;
-  caption: string;
-  durationMs: number;
-}
+type SearchEntry =
+  | { key: string; title: string; meta: string; badge: string; isHazard?: boolean; kind: 'planet'; id: string }
+  | { key: string; title: string; meta: string; badge: string; isHazard?: boolean; kind: 'moon'; id: string }
+  | { key: string; title: string; meta: string; badge: string; isHazard?: boolean; kind: 'spacecraft'; id: string }
+  | { key: string; title: string; meta: string; badge: string; isHazard?: boolean; kind: 'asteroid'; asteroid: Asteroid }
+  | { key: string; title: string; meta: string; badge: string; isHazard?: boolean; kind: 'planetary-asteroid'; asteroid: PlanetaryAsteroid }
+  | { key: string; title: string; meta: string; badge: string; isHazard?: boolean; kind: 'exoplanet'; id: string };
 
-const TOUR_STEPS: TourStep[] = [
-  {
-    title: 'Solar System Overview',
-    caption: 'Sun, all 8 planets, and subtle orbital paths.',
-    durationMs: 5000,
-  },
-  {
-    title: 'Jupiter & Trojan Clusters',
-    caption: 'Gas giant shepherd with Galilean moons and L4/L5 Trojan swarms.',
-    durationMs: 5500,
-  },
-  {
-    title: 'Main Asteroid Belt',
-    caption: 'Over 1,100 instanced rocky bodies orbiting between Mars and Jupiter.',
-    durationMs: 5000,
-  },
-  {
-    title: 'Earth Defense Perimeter',
-    caption: 'Blue Marble Earth, Moon, active spacecraft, and 155 live NASA NEOs.',
-    durationMs: 5000,
-  },
-  {
-    title: 'Closest Hazardous NEO',
-    caption: 'Focused flyby of the nearest NASA-flagged potentially hazardous asteroid.',
-    durationMs: 6500,
-  },
-];
+function formatLaunchTelemetry(u: number): {
+  altitude: string;
+  velocity: string;
+  stage: string;
+} {
+  if (u < 0.34) {
+    const t = u / 0.34;
+    const alt = Math.round(t * 400);
+    const vel = (t * 7.66).toFixed(2);
+    return { altitude: `${alt.toLocaleString()} km`, velocity: `${vel} km/s`, stage: 'Launch' };
+  }
+  if (u < 0.72) {
+    const t = (u - 0.34) / 0.38;
+    const alt = Math.round(400 + Math.pow(t, 2.1) * 384000);
+    const vel = (7.66 + t * 3.14).toFixed(2);
+    return {
+      altitude: alt >= 1000 ? `${alt.toLocaleString()} km` : `${alt} km`,
+      velocity: `${vel} km/s`,
+      stage: 'Low Earth Orbit',
+    };
+  }
+  const t = (u - 0.72) / 0.28;
+  const altM = (0.384 + t * 1.116).toFixed(2);
+  const vel = (10.8 + t * 19.0).toFixed(1);
+  return {
+    altitude: `${altM}M km`,
+    velocity: `${vel} km/s`,
+    stage: 'Interplanetary Space',
+  };
+}
 
 export default function App() {
   const [asteroids, setAsteroids] = useState<Asteroid[]>([]);
@@ -55,13 +73,10 @@ export default function App() {
   const [model, setModel] = useState<ModelPayload | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Calm default landing view: zero active focus modes, Galactic Helix motion enabled.
-  const [activeModes, setActiveModes] = useState<FocusMode[]>([]);
-  const [viewMode, setViewMode] = useState<ViewReferenceMode>('helix');
-  const [neoFilter, setNeoFilter] = useState<NeoFilterMode>('all');
-
+  // Clean zero-clutter live space state
+  const [viewMode, setViewMode] = useState<ViewReferenceMode>('ecliptic');
+  const [showMagnetic, setShowMagnetic] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
-  const [simSpeed, setSimSpeed] = useState<1 | 5 | 20>(1);
 
   const [selectedAsteroid, setSelectedAsteroid] = useState<Asteroid | null>(null);
   const [selectedPlanetaryAsteroid, setSelectedPlanetaryAsteroid] =
@@ -69,27 +84,28 @@ export default function App() {
   const [selectedBodyId, setSelectedBodyId] = useState<string | null>(null);
   const [selectedMoonId, setSelectedMoonId] = useState<string | null>(null);
   const [selectedCraftId, setSelectedCraftId] = useState<string | null>(null);
+  const [selectedExoId, setSelectedExoId] = useState<string | null>(null);
+  const [galaxyViewActive, setGalaxyViewActive] = useState(false);
 
   const [cameraMode, setCameraMode] = useState<CameraTargetMode>('solar');
   const [cameraTrigger, setCameraTrigger] = useState(0);
 
-  const [sandboxCollapsed, setSandboxCollapsed] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
-
-  const [impactTrigger, setImpactTrigger] = useState(0);
-  const [impactPhase, setImpactPhase] = useState<'idle' | 'approaching' | 'impacted'>('idle');
-  const [deflectionResult, setDeflectionResult] = useState<DeflectionResult | null>(null);
-  const preDeflectSandboxRef = useRef<SandboxParams | null>(null);
-
-  const [tourActive, setTourActive] = useState(false);
-  const [tourStepIndex, setTourStepIndex] = useState(0);
-  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
-
-  const [sandbox, setSandbox] = useState<SandboxParams>({
-    diameterM: 280,
-    velocityKmh: 62000,
-    missDistanceKm: 18000000,
+  const [launchTrigger, setLaunchTrigger] = useState(0);
+  const [skipIntroTrigger, setSkipIntroTrigger] = useState(0);
+  const [launchState, setLaunchState] = useState<{ progress: number; active: boolean }>({
+    progress: 0,
+    active: true,
   });
+
+  const [exploreOpen, setExploreOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeIdx, setActiveIdx] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const sandbox: SandboxParams = useMemo(
+    () => ({ diameterM: 280, velocityKmh: 62000, missDistanceKm: 18000000 }),
+    []
+  );
 
   useEffect(() => {
     let active = true;
@@ -116,36 +132,10 @@ export default function App() {
         if (!active) return;
         setLoadError(err.message);
       });
-
-    const showWelcome =
-    !welcomeDismissed &&
-    activeModes.length === 0 &&
-    !selectedBodyId &&
-    !selectedMoonId &&
-    !selectedAsteroid &&
-    !selectedPlanetaryAsteroid &&
-    !selectedCraftId &&
-    !tourActive &&
-    !reportOpen;
-
-  return () => {
+    return () => {
       active = false;
     };
   }, []);
-
-  const showAsteroids = activeModes.includes('asteroids');
-  const showSatellites = activeModes.includes('satellites');
-  const showMagnetic = activeModes.includes('magnetic');
-
-  const layers: LayerVisibility = useMemo(
-    () => ({
-      belts: showAsteroids,
-      moons: true, // Major moons always remain visible in the default Solar System view
-      satellites: showSatellites,
-      labels: activeModes.length > 0,
-    }),
-    [showAsteroids, showSatellites, activeModes.length]
-  );
 
   const sandboxHazardProb = useMemo(
     () =>
@@ -155,25 +145,21 @@ export default function App() {
         sandbox.velocityKmh,
         sandbox.missDistanceKm
       ),
-    [model, sandbox.diameterM, sandbox.velocityKmh, sandbox.missDistanceKm]
+    [model, sandbox]
   );
 
-  const hazardousCount = useMemo(
-    () => asteroids.filter((a) => a.is_potentially_hazardous_asteroid).length,
-    [asteroids]
+  // All living objects visible in serene space without floating dashboard clutter.
+  const layers: LayerVisibility = useMemo(
+    () => ({
+      belts: viewMode === 'ecliptic',
+      moons: true,
+      satellites: true,
+      labels: true,
+    }),
+    [viewMode]
   );
 
-  const closestHazardousNeo = useMemo(() => {
-    const hazards = asteroids.filter((a) => a.is_potentially_hazardous_asteroid);
-    if (hazards.length === 0) return null;
-    return hazards.reduce((best, neo) =>
-      neo.miss_distance_km < best.miss_distance_km ? neo : best
-    );
-  }, [asteroids]);
-
-  // Boost base orbital motion noticeably in Galactic Helix mode so spirals and
-  // streaks read dramatically within the first 2 seconds of load.
-  const timeScale = isPlaying ? simSpeed * (viewMode === 'helix' ? 4.2 : 1) : 0;
+  const timeScale = isPlaying ? (viewMode === 'helix' ? 3.8 : 1.0) : 0;
 
   const clearSelection = useCallback(() => {
     setSelectedAsteroid(null);
@@ -181,207 +167,74 @@ export default function App() {
     setSelectedBodyId(null);
     setSelectedMoonId(null);
     setSelectedCraftId(null);
+    setSelectedExoId(null);
   }, []);
 
-  const ensureModeActive = useCallback((mode: FocusMode) => {
-    setActiveModes((prev) => {
-      if (prev.includes(mode)) return prev;
-      return prev.length < 2 ? [...prev, mode] : [prev[1], mode];
-    });
-  }, []);
-
-  const handleToggleFocusMode = (mode: FocusMode) => {
-    setWelcomeDismissed(true);
-    setTourActive(false);
-    setReportOpen(false);
-    setActiveModes((prev) => {
-      if (prev.includes(mode)) {
-        const next = prev.filter((m) => m !== mode);
-        if (mode === 'asteroids') {
-          setSelectedAsteroid(null);
-          setSelectedPlanetaryAsteroid(null);
-          setImpactTrigger(0);
-          setImpactPhase('idle');
-          setDeflectionResult(null);
-        }
-        if (mode === 'satellites') setSelectedCraftId(null);
-        return next;
-      }
-
-      const next = prev.length < 2 ? [...prev, mode] : [prev[1], mode];
-
-      // Clear selections belonging to an evicted mode.
-      if (prev.length === 2) {
-        const evicted = prev[0];
-        if (evicted === 'asteroids') {
-          setSelectedAsteroid(null);
-          setSelectedPlanetaryAsteroid(null);
-        }
-        if (evicted === 'satellites') setSelectedCraftId(null);
-      }
-
-      // Smooth contextual framing when entering a mode.
-      if (mode === 'asteroids') {
-        setSandboxCollapsed(false);
-        if (!selectedBodyId) {
-          setCameraMode('earth');
-          setCameraTrigger((t) => t + 1);
-        }
-      } else if (mode === 'magnetic') {
-        if (!selectedBodyId) {
-          setCameraMode('solar');
-          setCameraTrigger((t) => t + 1);
-        }
-      } else if (mode === 'satellites') {
-        if (!selectedBodyId) {
-          setCameraMode('earth');
-          setCameraTrigger((t) => t + 1);
-        }
-      }
-
-      return next;
-    });
-  };
-
-  const handleChangeViewMode = (mode: ViewReferenceMode) => {
-    setViewMode(mode);
-    if (
-      !selectedBodyId &&
-      !selectedMoonId &&
-      !selectedAsteroid &&
-      !selectedPlanetaryAsteroid &&
-      !selectedCraftId
-    ) {
-      setCameraMode('solar');
-      setCameraTrigger((prev) => prev + 1);
-    }
-  };
-
-  const handleResetView = () => {
-    setTourActive(false);
-    setReportOpen(false);
-    setActiveModes([]);
+  const handleReturnToSolar = () => {
     clearSelection();
-    setImpactTrigger(0);
-    setImpactPhase('idle');
-    setDeflectionResult(null);
-    preDeflectSandboxRef.current = null;
+    setGalaxyViewActive(false);
     setCameraMode('solar');
     setCameraTrigger((prev) => prev + 1);
   };
 
-  const applyTourStop = useCallback(
-    (stepIdx: number) => {
-      setReportOpen(false);
-      clearSelection();
-      if (stepIdx === 0) {
-        setActiveModes([]);
-        setCameraMode('solar');
-      } else if (stepIdx === 1) {
-        setActiveModes(['asteroids', 'overview']);
-        setSelectedBodyId('jupiter');
-        setCameraMode('planet');
-      } else if (stepIdx === 2) {
-        setActiveModes(['asteroids']);
-        setCameraMode('belt');
-      } else if (stepIdx === 3) {
-        setActiveModes(['asteroids', 'satellites']);
-        setCameraMode('earth');
-      } else if (stepIdx === 4 && closestHazardousNeo) {
-        setActiveModes(['asteroids']);
-        setSelectedAsteroid(closestHazardousNeo);
-        setCameraMode('asteroid');
-      } else {
-        setCameraMode('earth');
-      }
-      setCameraTrigger((prev) => prev + 1);
-    },
-    [clearSelection, closestHazardousNeo]
-  );
-
-  useEffect(() => {
-    if (!tourActive) return;
-    applyTourStop(tourStepIndex);
-    const timeout = window.setTimeout(() => {
-      if (tourStepIndex < TOUR_STEPS.length - 1) {
-        setTourStepIndex((prev) => prev + 1);
-      } else {
-        setTourActive(false);
-      }
-    }, TOUR_STEPS[tourStepIndex].durationMs);
-    const showWelcome =
-    !welcomeDismissed &&
-    activeModes.length === 0 &&
-    !selectedBodyId &&
-    !selectedMoonId &&
-    !selectedAsteroid &&
-    !selectedPlanetaryAsteroid &&
-    !selectedCraftId &&
-    !tourActive &&
-    !reportOpen;
-
-  return () => window.clearTimeout(timeout);
-  }, [tourActive, tourStepIndex, applyTourStop]);
-
-  const handleStartTour = () => {
-    setWelcomeDismissed(true);
-    setTourStepIndex(0);
-    setTourActive(true);
-  };
-
-  const handleSkipTour = () => {
-    if (tourStepIndex < TOUR_STEPS.length - 1) {
-      setTourStepIndex((prev) => prev + 1);
-    } else {
-      setTourActive(false);
-    }
-  };
-
-  const triggerJump = (mode: CameraTargetMode) => {
-    setTourActive(false);
-    setCameraMode(mode);
+  const handleOpenGalaxy = () => {
+    clearSelection();
+    setExploreOpen(false);
+    setGalaxyViewActive(true);
+    setCameraMode('galaxy');
     setCameraTrigger((prev) => prev + 1);
-    if (mode === 'solar') clearSelection();
+  };
+
+  const handleSelectExo = (exoId: string) => {
+    clearSelection();
+    setGalaxyViewActive(true);
+    setSelectedExoId(exoId);
+    setCameraMode('exoplanet');
+    setCameraTrigger((prev) => prev + 1);
+  };
+
+  const handleLaunchTelemetry = useCallback((progress: number, active: boolean) => {
+    setLaunchState({ progress, active });
+  }, []);
+
+  const handleReplayLaunch = () => {
+    clearSelection();
+    setExploreOpen(false);
+    setLaunchTrigger((prev) => prev + 1);
+  };
+
+  const handleSkipIntro = () => {
+    setSkipIntroTrigger((prev) => prev + 1);
   };
 
   const handleSelectAsteroid = (neo: Asteroid | null) => {
-    setTourActive(false);
     clearSelection();
     setSelectedAsteroid(neo);
     if (neo) {
-      ensureModeActive('asteroids');
       setCameraMode('asteroid');
       setCameraTrigger((prev) => prev + 1);
     }
   };
 
   const handleSelectPlanetaryAsteroid = (neo: PlanetaryAsteroid | null) => {
-    setTourActive(false);
     clearSelection();
     setSelectedPlanetaryAsteroid(neo);
     if (neo) {
-      ensureModeActive('asteroids');
       setCameraMode('planetary-asteroid');
       setCameraTrigger((prev) => prev + 1);
     }
   };
 
   const handleSelectBody = (bodyId: string | null) => {
-    setTourActive(false);
     clearSelection();
     setSelectedBodyId(bodyId);
     if (bodyId) {
-      // Keep magnetic mode if already active; otherwise activate Planet Overview.
-      if (!activeModes.includes('magnetic')) {
-        ensureModeActive('overview');
-      }
       setCameraMode('planet');
       setCameraTrigger((prev) => prev + 1);
     }
   };
 
   const handleSelectMoon = (moonId: string | null) => {
-    setTourActive(false);
     clearSelection();
     setSelectedMoonId(moonId);
     if (moonId) {
@@ -391,233 +244,275 @@ export default function App() {
   };
 
   const handleSelectCraft = (craftId: string | null) => {
-    setTourActive(false);
     clearSelection();
     setSelectedCraftId(craftId);
     if (craftId) {
-      ensureModeActive('satellites');
       setCameraMode('spacecraft');
       setCameraTrigger((prev) => prev + 1);
     }
   };
 
-  const handleSearchSelect = (selection: SearchSelection) => {
-    setReportOpen(false);
-    if (selection.kind === 'planet') {
-      handleSelectBody(selection.id);
-    } else if (selection.kind === 'moon') {
-      ensureModeActive('overview');
-      handleSelectMoon(selection.id);
-    } else if (selection.kind === 'spacecraft') {
-      ensureModeActive('satellites');
-      handleSelectCraft(selection.id);
-    } else if (selection.kind === 'asteroid') {
-      ensureModeActive('asteroids');
-      setSandboxCollapsed(false);
-      if (neoFilter === 'hazardous' && !selection.asteroid.is_potentially_hazardous_asteroid) {
-        setNeoFilter('all');
-      }
-      handleSelectAsteroid(selection.asteroid);
-    } else if (selection.kind === 'planetary-asteroid') {
-      ensureModeActive('asteroids');
-      handleSelectPlanetaryAsteroid(selection.asteroid);
-    }
-  };
-
-  const handleLoadIntoSandbox = (neo: Asteroid) => {
-    setImpactTrigger(0);
-    setImpactPhase('idle');
-    setDeflectionResult(null);
-    preDeflectSandboxRef.current = null;
-    ensureModeActive('asteroids');
-    setSandbox({
-      diameterM: Math.min(1500, Math.max(10, Math.round(neo.estimated_diameter_avg_m))),
-      velocityKmh: Math.min(150000, Math.max(5000, Math.round(neo.relative_velocity_kmh))),
-      missDistanceKm: Math.min(75000000, Math.max(500000, Math.round(neo.miss_distance_km))),
-    });
-    setSandboxCollapsed(false);
-  };
-
-  const handleChangeSandbox = (next: SandboxParams) => {
-    if (impactTrigger !== 0) {
-      setImpactTrigger(0);
-      setImpactPhase('idle');
-    }
-    if (deflectionResult) {
-      setDeflectionResult(null);
-      preDeflectSandboxRef.current = null;
-    }
-    setSandbox(next);
-  };
-
-  const handleSimulateImpact = () => {
-    setTourActive(false);
-    setDeflectionResult(null);
-    preDeflectSandboxRef.current = null;
-    setImpactTrigger((prev) => prev + 1);
-    setCameraMode('sandbox');
-    setCameraTrigger((prev) => prev + 1);
-  };
-
-  const handleTestDeflection = () => {
-    setTourActive(false);
-    setImpactTrigger(0);
-    setImpactPhase('idle');
-    preDeflectSandboxRef.current = { ...sandbox };
-
-    const sizeFactor = Math.pow(300 / Math.max(40, sandbox.diameterM), 0.7);
-    const deltaMissKm = Math.round(
-      Math.min(32_000_000, Math.max(4_500_000, 14_000_000 * sizeFactor))
-    );
-    const deltaVelocityKmh = -Math.round(Math.max(120, Math.min(3500, 950 * sizeFactor)));
-
-    const newParams: SandboxParams = {
-      diameterM: sandbox.diameterM,
-      velocityKmh: Math.max(5000, sandbox.velocityKmh + deltaVelocityKmh),
-      missDistanceKm: Math.min(75_000_000, sandbox.missDistanceKm + deltaMissKm),
-    };
-
-    const prevProb = predictHazardProbability(
-      model,
-      sandbox.diameterM,
-      sandbox.velocityKmh,
-      sandbox.missDistanceKm
-    );
-    const newProb = predictHazardProbability(
-      model,
-      newParams.diameterM,
-      newParams.velocityKmh,
-      newParams.missDistanceKm
-    );
-    const prevHazard = prevProb >= 0.5;
-    const newHazard = newProb >= 0.5;
-
-    setSandbox(newParams);
-    setDeflectionResult({
-      prevMissKm: sandbox.missDistanceKm,
-      newMissKm: newParams.missDistanceKm,
-      deltaMissKm: newParams.missDistanceKm - sandbox.missDistanceKm,
-      deltaVelocityKmh,
-      prevProb,
-      newProb,
-      prevHazard,
-      newHazard,
-      flipped: prevHazard !== newHazard,
-    });
-    setCameraMode('sandbox');
-    setCameraTrigger((prev) => prev + 1);
-  };
-
-  const handleResetImpact = () => {
-    setImpactTrigger(0);
-    setImpactPhase('idle');
-    if (preDeflectSandboxRef.current) {
-      setSandbox(preDeflectSandboxRef.current);
-      preDeflectSandboxRef.current = null;
-    }
-    setDeflectionResult(null);
-  };
-
-  const handleImpactPhaseChange = useCallback((phase: 'idle' | 'approaching' | 'impacted') => {
-    setImpactPhase(phase);
-  }, []);
-
-  const handleChangeNeoFilter = (filter: NeoFilterMode) => {
-    setNeoFilter(filter);
-    if (
-      filter === 'hazardous' &&
-      selectedAsteroid &&
-      !selectedAsteroid.is_potentially_hazardous_asteroid
-    ) {
-      setSelectedAsteroid(null);
-    }
-  };
-
-  // Global keyboard shortcuts: Space (play/pause), R (reset view), 1-4 (focus modes), Esc (close panel).
+  // Global keyboard shortcuts: Ctrl+K (Explore), Space (Play/Pause), Esc (Close), R (Replay)
   useEffect(() => {
-    const modeKeys: Record<string, FocusMode> = {
-      '1': 'asteroids',
-      '2': 'satellites',
-      '3': 'magnetic',
-      '4': 'overview',
-    };
-
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setExploreOpen((prev) => !prev);
+        return;
+      }
       const target = e.target as HTMLElement | null;
-      const tag = target?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-
+      const isInput =
+        target?.tagName?.toLowerCase() === 'input' ||
+        target?.tagName?.toLowerCase() === 'textarea';
+      if (e.key === 'Escape') {
+        if (exploreOpen) setExploreOpen(false);
+        else clearSelection();
+        return;
+      }
+      if (isInput) return;
       if (e.code === 'Space') {
         e.preventDefault();
         setIsPlaying((prev) => !prev);
       } else if (e.key.toLowerCase() === 'r') {
-        e.preventDefault();
-        handleResetView();
-      } else if (modeKeys[e.key]) {
-        e.preventDefault();
-        handleToggleFocusMode(modeKeys[e.key]);
-      } else if (e.key === 'Escape') {
-        if (reportOpen) {
-          setReportOpen(false);
-        } else if (tourActive) {
-          setTourActive(false);
-        } else {
-          clearSelection();
-        }
+        clearSelection();
+        setCameraMode('solar');
+        setCameraTrigger((prev) => prev + 1);
       }
     };
-
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, [exploreOpen, clearSelection]);
+
+  useEffect(() => {
+    if (exploreOpen) {
+      setTimeout(() => searchInputRef.current?.focus(), 20);
+    } else {
+      setSearchQuery('');
+    }
+  }, [exploreOpen]);
+
+  const searchCatalog = useMemo<SearchEntry[]>(() => {
+    const list: SearchEntry[] = [];
+    for (const body of CELESTIAL_BODIES) {
+      list.push({
+        key: `planet:${body.id}`,
+        title: body.name,
+        meta: `${body.category} · ${body.distanceAU}`,
+        badge: body.isSun ? 'STAR' : 'PLANET',
+        kind: 'planet',
+        id: body.id,
+      });
+    }
+    for (const exo of EXOPLANET_SYSTEMS) {
+      list.push({
+        key: `exo:${exo.id}`,
+        title: exo.name,
+        meta: `${exo.distanceLy} · ${exo.statusLabel}`,
+        badge: 'EXO',
+        kind: 'exoplanet',
+        id: exo.id,
+      });
+    }
+    for (const moon of MAJOR_MOONS) {
+      list.push({
+        key: `moon:${moon.id}`,
+        title: moon.name,
+        meta: `Orbits ${BODY_BY_ID[moon.parentId]?.name ?? moon.parentId} · ${moon.diameterKm}`,
+        badge: 'MOON',
+        kind: 'moon',
+        id: moon.id,
+      });
+    }
+    for (const craft of SPACECRAFT_LIST) {
+      list.push({
+        key: `craft:${craft.id}`,
+        title: craft.name,
+        meta: `${craft.status} · ${craft.location}`,
+        badge: 'CRAFT',
+        kind: 'spacecraft',
+        id: craft.id,
+      });
+    }
+    for (const neo of asteroids) {
+      list.push({
+        key: `neo:${neo.id}:${neo.close_approach_date}`,
+        title: neo.name,
+        meta: `Earth NEO · ${(neo.miss_distance_km / 1_000_000).toFixed(2)}M km`,
+        badge: neo.is_potentially_hazardous_asteroid ? 'PHA' : 'NEO',
+        isHazard: neo.is_potentially_hazardous_asteroid,
+        kind: 'asteroid',
+        asteroid: neo,
+      });
+    }
+    for (const pneo of planetaryAsteroids) {
+      list.push({
+        key: `pneo:${pneo.id}`,
+        title: pneo.designation,
+        meta: `${pneo.planet_name} · ${pneo.dist_au.toFixed(3)} AU`,
+        badge: pneo.planet_name.slice(0, 4).toUpperCase(),
+        kind: 'planetary-asteroid',
+        asteroid: pneo,
+      });
+    }
+    return list;
+  }, [asteroids, planetaryAsteroids]);
+
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return searchCatalog.slice(0, 20);
+    return searchCatalog
+      .filter(
+        (e) =>
+          e.title.toLowerCase().includes(q) ||
+          e.meta.toLowerCase().includes(q) ||
+          e.badge.toLowerCase().includes(q)
+      )
+      .slice(0, 24);
+  }, [searchCatalog, searchQuery]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [searchQuery, exploreOpen]);
+
+  const commitEntry = (entry: SearchEntry | undefined) => {
+    if (!entry) return;
+    setExploreOpen(false);
+    if (entry.kind === 'planet') handleSelectBody(entry.id);
+    else if (entry.kind === 'moon') handleSelectMoon(entry.id);
+    else if (entry.kind === 'spacecraft') handleSelectCraft(entry.id);
+    else if (entry.kind === 'asteroid') handleSelectAsteroid(entry.asteroid);
+    else if (entry.kind === 'exoplanet') handleSelectExo(entry.id);
+    else handleSelectPlanetaryAsteroid(entry.asteroid);
+  };
+
+  // Build the unified 4-section InspectorCard payload for ANY clicked object.
+  const inspectorData: InspectorData | null = useMemo(() => {
+    if (selectedExoId) {
+      const exo = EXOPLANET_BY_ID[selectedExoId];
+      if (!exo) return null;
+      return {
+        category: `NASA Exoplanet Archive · ${exo.hostStar}`,
+        title: exo.name,
+        badge: { label: exo.statusLabel, tone: exo.statusTone },
+        whatIsIt: exo.whatIsIt,
+        whenLabel: 'When was it discovered?',
+        whenDiscovered: exo.discovery,
+        doingNow: exo.doingNow,
+        photoRequest: {
+          cacheKey: `exoplanet:${exo.id}`,
+          kind: 'exoplanet',
+          id: exo.id,
+          name: exo.name,
+        },
+      };
+    }
+    if (selectedBodyId) {
+      const b = BODY_BY_ID[selectedBodyId];
+      if (!b) return null;
+      return {
+        category: b.category,
+        title: b.name,
+        badge: b.hasMagnetosphere
+          ? { label: 'Magnetosphere', tone: 'safe' }
+          : b.isSun
+          ? { label: 'Star', tone: 'amber' }
+          : { label: 'No Global Field', tone: 'neutral' },
+        whatIsIt: `${b.highlight} ${b.composition}`,
+        whenDiscovered: BODY_ORIGIN[b.id] ?? 'Formed ~4.5 billion years ago.',
+        doingNow: `Orbiting ${b.isSun ? 'the Milky Way center' : `the Sun at ${b.distanceAU}`} · Speed: ${b.orbitalVelocity} · Temp: ${b.surfaceTemp}`,
+        photoRequest: { cacheKey: `planet:${b.id}`, kind: 'planet', id: b.id, name: b.name },
+      };
+    }
+    if (selectedMoonId) {
+      const m = MOON_BY_ID[selectedMoonId];
+      if (!m) return null;
+      const parent = BODY_BY_ID[m.parentId]?.name ?? m.parentId;
+      return {
+        category: `Natural Satellite · ${parent}`,
+        title: m.name,
+        whatIsIt: m.highlight,
+        whenDiscovered: MOON_ORIGIN[m.id] ?? `Orbits ${parent}.`,
+        doingNow: `Orbiting ${parent} at ${m.distanceFromParent} · Period: ${m.orbitalPeriod} · Surface: ${m.surfaceTemp}`,
+        photoRequest: { cacheKey: `moon:${m.id}`, kind: 'moon', id: m.id, name: m.name },
+      };
+    }
+    if (selectedCraftId) {
+      const c = SPACECRAFT_BY_ID[selectedCraftId];
+      if (!c) return null;
+      return {
+        category: `Spacecraft · ${c.agency}`,
+        title: c.name,
+        badge: {
+          label: c.status,
+          tone: c.status === 'Active' ? 'safe' : c.status === 'En Route' ? 'amber' : 'neutral',
+        },
+        whatIsIt: `${c.purpose}. ${c.highlight}`,
+        whenDiscovered: `Launched in ${c.launchYear} by ${c.agency}.`,
+        doingNow: `${c.status} · Location: ${c.location} (${c.altitudeOrDist})`,
+        photoRequest: { cacheKey: `spacecraft:${c.id}`, kind: 'spacecraft', id: c.id, name: c.name },
+      };
+    }
+    if (selectedAsteroid) {
+      const a = selectedAsteroid;
+      return {
+        category: `Earth NEO · ID ${a.id}`,
+        title: a.name,
+        badge: a.is_potentially_hazardous_asteroid
+          ? { label: 'Hazardous', tone: 'hazard' }
+          : { label: 'Safe', tone: 'safe' },
+        whatIsIt: `A rocky Near-Earth Object averaging ${a.estimated_diameter_avg_m.toFixed(1)} m wide (${a.estimated_diameter_min_m.toFixed(0)}–${a.estimated_diameter_max_m.toFixed(0)} m). ML hazard score: ${(a.hazard_probability * 100).toFixed(1)}%.`,
+        whenDiscovered: extractAsteroidDiscovery(a.name, `NASA NeoWs ID ${a.id}`),
+        doingNow: `Closest pass: ${a.close_approach_date} · Miss distance: ${(a.miss_distance_km / 1_000_000).toFixed(2)}M km · Speed: ${Math.round(a.relative_velocity_kmh).toLocaleString()} km/h`,
+        photoRequest: { cacheKey: `asteroid:${a.id}`, kind: 'asteroid', id: a.id, name: a.name },
+      };
+    }
+    if (selectedPlanetaryAsteroid) {
+      const p = selectedPlanetaryAsteroid;
+      return {
+        category: `JPL Close Approach · ${p.planet_name}`,
+        title: p.designation,
+        badge: { label: p.planet_name, tone: 'amber' },
+        whatIsIt: `A small Solar System body passing near ${p.planet_name}${p.h_mag !== null ? ` with absolute magnitude H = ${p.h_mag.toFixed(2)}` : ''}.`,
+        whenDiscovered: extractAsteroidDiscovery(p.designation, `NASA JPL SBDB`),
+        doingNow: `Approach: ${p.approach_date} · Dist: ${p.dist_au.toFixed(4)} AU (${(p.dist_km / 1_000_000).toFixed(2)}M km) · Speed: ${p.v_rel_kms.toFixed(2)} km/s`,
+        photoRequest: {
+          cacheKey: `pneo:${p.id}`,
+          kind: 'planetary-asteroid',
+          id: p.id,
+          name: p.designation,
+        },
+      };
+    }
+    return null;
+  }, [
+    selectedExoId,
+    selectedBodyId,
+    selectedMoonId,
+    selectedCraftId,
+    selectedAsteroid,
+    selectedPlanetaryAsteroid,
+  ]);
+
+  const telemetry = formatLaunchTelemetry(launchState.progress);
 
   if (loadError) {
-    const showWelcome =
-    !welcomeDismissed &&
-    activeModes.length === 0 &&
-    !selectedBodyId &&
-    !selectedMoonId &&
-    !selectedAsteroid &&
-    !selectedPlanetaryAsteroid &&
-    !selectedCraftId &&
-    !tourActive &&
-    !reportOpen;
-
-  return (
+    return (
       <div
         style={{
           height: '100vh',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: '#03060c',
+          background: '#02040a',
           color: '#e6ecf5',
           fontFamily: 'var(--mono)',
           padding: 24,
         }}
       >
-        <div>
-          <div style={{ color: '#f06558', marginBottom: 8 }}>DATA LOAD ERROR</div>
-          <div>{loadError}</div>
-          <div style={{ color: '#8a99b3', marginTop: 8 }}>
-            Run `python export_web_data.py` to generate web/public data files.
-          </div>
-        </div>
+        <div>DATA LOAD ERROR: {loadError}</div>
       </div>
     );
   }
-
-  const showWelcome =
-    !welcomeDismissed &&
-    activeModes.length === 0 &&
-    !selectedBodyId &&
-    !selectedMoonId &&
-    !selectedAsteroid &&
-    !selectedPlanetaryAsteroid &&
-    !selectedCraftId &&
-    !tourActive &&
-    !reportOpen;
 
   return (
     <div className="app-shell">
@@ -625,10 +520,10 @@ export default function App() {
         <SpaceScene
           asteroids={asteroids}
           planetaryAsteroids={planetaryAsteroids}
-          neoFilter={neoFilter}
+          neoFilter="all"
           layers={layers}
           viewMode={viewMode}
-          showAsteroids={showAsteroids}
+          showAsteroids={true}
           showMagnetic={showMagnetic}
           timeScale={timeScale}
           selectedAsteroid={selectedAsteroid}
@@ -641,75 +536,231 @@ export default function App() {
           onSelectMoon={handleSelectMoon}
           selectedCraftId={selectedCraftId}
           onSelectCraft={handleSelectCraft}
+          selectedExoId={selectedExoId}
+          onSelectExo={handleSelectExo}
+          galaxyForced={galaxyViewActive}
           sandbox={sandbox}
           sandboxHazardProb={sandboxHazardProb}
-          deflected={deflectionResult !== null}
-          impactTrigger={impactTrigger}
-          onImpactPhaseChange={handleImpactPhaseChange}
+          deflected={false}
+          impactTrigger={0}
+          onImpactPhaseChange={() => {}}
           cameraMode={cameraMode}
           cameraTrigger={cameraTrigger}
+          launchTrigger={launchTrigger}
+          skipIntroTrigger={skipIntroTrigger}
+          onLaunchTelemetry={handleLaunchTelemetry}
         />
       </div>
 
-      <HudOverlay
-        asteroids={asteroids}
-        planetaryAsteroids={planetaryAsteroids}
-        totalAsteroids={asteroids.length}
-        hazardousCount={hazardousCount}
-        activeModes={activeModes}
-        onToggleMode={handleToggleFocusMode}
-        viewMode={viewMode}
-        onChangeViewMode={handleChangeViewMode}
-        onResetView={handleResetView}
-        neoFilter={neoFilter}
-        onChangeNeoFilter={handleChangeNeoFilter}
-        isPlaying={isPlaying}
-        onTogglePlay={() => setIsPlaying((prev) => !prev)}
-        simSpeed={simSpeed}
-        onChangeSimSpeed={setSimSpeed}
-        onJump={triggerJump}
-        onSearchSelect={handleSearchSelect}
-        selectedAsteroid={selectedAsteroid}
-        onSelectAsteroid={handleSelectAsteroid}
-        onCloseAsteroid={() => setSelectedAsteroid(null)}
-        selectedPlanetaryAsteroid={selectedPlanetaryAsteroid}
-        onSelectPlanetaryAsteroid={handleSelectPlanetaryAsteroid}
-        onClosePlanetaryAsteroid={() => setSelectedPlanetaryAsteroid(null)}
-        selectedBodyId={selectedBodyId}
-        onSelectBody={handleSelectBody}
-        onCloseBody={() => setSelectedBodyId(null)}
-        selectedMoonId={selectedMoonId}
-        onSelectMoon={handleSelectMoon}
-        onCloseMoon={() => setSelectedMoonId(null)}
-        selectedCraftId={selectedCraftId}
-        onSelectCraft={handleSelectCraft}
-        onCloseCraft={() => setSelectedCraftId(null)}
-        onLoadIntoSandbox={handleLoadIntoSandbox}
-        showSandbox={showAsteroids && !sandboxCollapsed}
-        canShowSandboxToggle={showAsteroids && sandboxCollapsed}
-        onToggleSandbox={() => setSandboxCollapsed((prev) => !prev)}
-        sandbox={sandbox}
-        onChangeSandbox={handleChangeSandbox}
-        sandboxHazardProb={sandboxHazardProb}
-        impactPhase={impactPhase}
-        onSimulateImpact={handleSimulateImpact}
-        onResetImpact={handleResetImpact}
-        deflectionResult={deflectionResult}
-        onTestDeflection={handleTestDeflection}
-        tourActive={tourActive}
-        tourStepIndex={tourStepIndex}
-        tourTotalSteps={TOUR_STEPS.length}
-        tourTitle={TOUR_STEPS[tourStepIndex].title}
-        tourCaption={TOUR_STEPS[tourStepIndex].caption}
-        onStartTour={handleStartTour}
-        onSkipTour={handleSkipTour}
-        onStopTour={() => setTourActive(false)}
-        reportOpen={reportOpen}
-        onToggleReport={setReportOpen}
-        showWelcome={showWelcome}
-        onDismissWelcome={() => setWelcomeDismissed(true)}
-        metrics={model?.metrics ?? null}
-      />
+      {/* Zero-clutter cockpit overlay */}
+      <div className="hud-layer">
+        {/* Top bar: only brand mark (subtle) + tiny Explore / Ctrl+K trigger */}
+        <div className="top-bar">
+          <div className="cockpit-brand">
+            <span className="brand-dot" />
+            <span>ORBITALGUARD</span>
+          </div>
+
+          {!launchState.active && (
+            <button
+              className="glass-panel explore-trigger hud-interactive"
+              onClick={() => setExploreOpen(true)}
+            >
+              <Search size={13} />
+              <span>Explore</span>
+              <kbd className="search-kbd">Ctrl K</kbd>
+            </button>
+          )}
+        </div>
+
+        {/* Middle row: ONE sleek 4-section InspectorCard on the left when anything is clicked */}
+        <div className="middle-row">
+          <div>
+            {inspectorData && !launchState.active && (
+              <InspectorCard data={inspectorData} onClose={clearSelection} />
+            )}
+          </div>
+          <div />
+        </div>
+
+        {/* Bottom bar: Launch Telemetry + Skip Intro during ascent, OR subtle Replay Launch afterward */}
+        <div className="bottom-bar">
+          {launchState.active ? (
+            <>
+              <div className="glass-panel launch-telemetry">
+                <div className="launch-stat">
+                  <span className="launch-label">ALTITUDE</span>
+                  <span className="launch-val">{telemetry.altitude}</span>
+                </div>
+                <span className="launch-sep" />
+                <div className="launch-stat">
+                  <span className="launch-label">VELOCITY</span>
+                  <span className="launch-val">{telemetry.velocity}</span>
+                </div>
+                <span className="launch-sep" />
+                <div className="launch-stat">
+                  <span className="launch-label">STAGE</span>
+                  <span className="launch-val launch-stage">{telemetry.stage}</span>
+                </div>
+              </div>
+
+              <button
+                className="glass-panel skip-intro-btn hud-interactive"
+                onClick={handleSkipIntro}
+              >
+                Skip Intro
+              </button>
+            </>
+          ) : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  className="glass-panel replay-launch-btn hud-interactive"
+                  onClick={handleReplayLaunch}
+                >
+                  <RotateCcw size={12} />
+                  Replay Launch
+                </button>
+                {(galaxyViewActive || selectedExoId) && (
+                  <button
+                    className="glass-panel return-home-btn hud-interactive"
+                    onClick={handleReturnToSolar}
+                  >
+                    <Orbit size={12} />
+                    Return to Solar System
+                  </button>
+                )}
+              </div>
+
+              <div className="cockpit-hint">
+                ZOOM PAST NEPTUNE FOR MILKY WAY &middot; CLICK ANY OBJECT
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Minimal Explore / Search Palette (Ctrl+K) */}
+      {exploreOpen && (
+        <div className="modal-backdrop search-backdrop" onClick={() => setExploreOpen(false)}>
+          <div className="search-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="search-input-row">
+              <Search size={15} color="#8a99b3" />
+              <input
+                ref={searchInputRef}
+                className="search-input"
+                type="text"
+                placeholder="Jump to any planet, moon, spacecraft, or asteroid..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setActiveIdx((i) => Math.min(filteredEntries.length - 1, i + 1));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setActiveIdx((i) => Math.max(0, i - 1));
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitEntry(filteredEntries[activeIdx]);
+                  }
+                }}
+              />
+              <button
+                className="icon-btn"
+                aria-label="Close explore"
+                onClick={() => setExploreOpen(false)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            {/* Subtle inline scene toggles inside Explore menu so the canvas stays uncluttered */}
+            <div className="explore-quick-row">
+              <button
+                className={`filter-btn ${showMagnetic ? 'active' : ''}`}
+                onClick={() => setShowMagnetic((p) => !p)}
+              >
+                <Magnet size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                Magnetic Fields
+              </button>
+              <button
+                className={`filter-btn ${viewMode === 'helix' ? 'active' : ''}`}
+                onClick={() => setViewMode((v) => (v === 'helix' ? 'ecliptic' : 'helix'))}
+              >
+                <Sparkles size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                Galactic Helix
+              </button>
+              <button
+                className="filter-btn"
+                onClick={() => setIsPlaying((p) => !p)}
+              >
+                {isPlaying ? (
+                  <Pause size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                ) : (
+                  <Play size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                )}
+                {isPlaying ? 'Pause' : 'Play'}
+              </button>
+              <button
+                className={`filter-btn ${galaxyViewActive ? 'active' : ''}`}
+                onClick={handleOpenGalaxy}
+              >
+                <Globe size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                Galaxy View
+              </button>
+              <button
+                className="filter-btn"
+                onClick={() => {
+                  setExploreOpen(false);
+                  clearSelection();
+                  setGalaxyViewActive(false);
+                  setCameraMode('solar');
+                  setCameraTrigger((t) => t + 1);
+                }}
+              >
+                <Compass size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                Solar Overview
+              </button>
+              <button
+                className="filter-btn"
+                onClick={() => {
+                  setExploreOpen(false);
+                  clearSelection();
+                  setCameraMode('earth');
+                  setCameraTrigger((t) => t + 1);
+                }}
+              >
+                <Orbit size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                Earth Orbit
+              </button>
+            </div>
+
+            <div className="search-results">
+              {filteredEntries.length === 0 ? (
+                <div className="search-empty">No matching objects found.</div>
+              ) : (
+                filteredEntries.map((entry, idx) => (
+                  <button
+                    key={entry.key}
+                    className={`search-item ${idx === activeIdx ? 'active' : ''}`}
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={() => commitEntry(entry)}
+                  >
+                    <div className="search-item-main">
+                      <span className="search-item-title">{entry.title}</span>
+                      <span className="search-item-meta">{entry.meta}</span>
+                    </div>
+                    <span className={`search-badge ${entry.isHazard ? 'hazard' : ''}`}>
+                      {entry.badge}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

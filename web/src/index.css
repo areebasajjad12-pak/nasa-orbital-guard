@@ -1618,6 +1618,282 @@ input[type='range'].hud-slider::-webkit-slider-thumb {
   }
 }
 
+/* feat/cockpit-journey: Zero-clutter cockpit & 4-section Inspector Card */
+.cockpit-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: rgba(230, 236, 245, 0.72);
+  padding: 6px 4px;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.85);
+}
+
+.brand-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 10px rgba(103, 213, 240, 0.9);
+}
+
+.explore-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  color: #dce6f5;
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  background: rgba(8, 13, 24, 0.62);
+}
+
+.explore-trigger:hover {
+  border-color: rgba(103, 213, 240, 0.45);
+  color: #ffffff;
+}
+
+.launch-telemetry {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 15px;
+  background: rgba(6, 11, 20, 0.62);
+  border-color: rgba(148, 175, 214, 0.2);
+}
+
+.launch-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.launch-label {
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.launch-val {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #eef5ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.launch-stage {
+  color: var(--cyan);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.74rem;
+}
+
+.launch-sep {
+  width: 1px;
+  height: 24px;
+  background: var(--border);
+}
+
+.skip-intro-btn,
+.replay-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  background: rgba(8, 13, 24, 0.62);
+  color: #dbe5f3;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.skip-intro-btn:hover,
+.replay-launch-btn:hover {
+  border-color: rgba(103, 213, 240, 0.45);
+  color: #ffffff;
+}
+
+.cockpit-hint {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  color: rgba(170, 186, 212, 0.52);
+  padding: 4px 2px;
+}
+
+.explore-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+/* Unified 4-Section Inspector Card */
+.inspector-card {
+  width: 348px;
+  max-height: calc(100vh - 132px);
+  overflow-y: auto;
+  padding: 15px 16px 16px;
+  background: rgba(8, 12, 22, 0.8);
+}
+
+.inspector-card::-webkit-scrollbar {
+  width: 4px;
+}
+
+.inspector-card::-webkit-scrollbar-thumb {
+  background: rgba(148, 175, 214, 0.22);
+  border-radius: 999px;
+}
+
+.inspector-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.inspector-title {
+  font-size: 1.18rem;
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.inspector-badge {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.inspector-badge.tone-safe {
+  color: #7ee8c2;
+  background: rgba(58, 198, 150, 0.14);
+  border: 1px solid rgba(58, 198, 150, 0.36);
+}
+
+.inspector-badge.tone-hazard {
+  color: #ffb1a8;
+  background: rgba(240, 101, 88, 0.16);
+  border: 1px solid rgba(240, 101, 88, 0.42);
+}
+
+.inspector-badge.tone-amber {
+  color: #ffd799;
+  background: rgba(243, 179, 80, 0.14);
+  border: 1px solid rgba(243, 179, 80, 0.38);
+}
+
+.inspector-badge.tone-neutral {
+  color: #cbd5e4;
+  background: rgba(148, 175, 214, 0.1);
+  border: 1px solid rgba(148, 175, 214, 0.28);
+}
+
+.inspector-sections {
+  display: flex;
+  flex-direction: column;
+}
+
+.inspector-section {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.inspector-q {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  margin-bottom: 4px;
+}
+
+.inspector-a {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: #d6dfed;
+}
+
+.inspector-mono {
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  color: #e6ecf5;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Milky Way Galaxy & Exoplanets */
+.orion-marker {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: #dff7ff;
+  background: rgba(6, 12, 22, 0.76);
+  border: 1px solid rgba(103, 213, 240, 0.45);
+  border-radius: 999px;
+  padding: 3px 9px;
+  white-space: nowrap;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+
+.exo-label {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: rgba(255, 228, 196, 0.85);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.exo-label.active {
+  color: #ffffff;
+  background: rgba(10, 14, 24, 0.75);
+  border: 1px solid rgba(255, 200, 120, 0.45);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.return-home-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  background: rgba(14, 34, 48, 0.78);
+  border-color: rgba(103, 213, 240, 0.45);
+  color: #c8f3ff;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.return-home-btn:hover {
+  border-color: rgba(103, 213, 240, 0.8);
+  background: rgba(103, 213, 240, 0.18);
+  color: #ffffff;
+}
+
 @media (max-width: 900px) {
   .kpi-grid,
   .report-split {

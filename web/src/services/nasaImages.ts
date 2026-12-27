@@ -8,7 +8,7 @@ export interface NasaImageResult {
 
 export interface NasaPhotoRequest {
   cacheKey: string;
-  kind: 'planet' | 'moon' | 'spacecraft' | 'asteroid' | 'planetary-asteroid';
+  kind: 'planet' | 'moon' | 'spacecraft' | 'asteroid' | 'planetary-asteroid' | 'exoplanet';
   id: string;
   name: string;
 }
@@ -51,6 +51,14 @@ const CURATED_QUERIES: Record<string, { query: string; matchToken?: string }> = 
   'spacecraft:maven': { query: 'MAVEN spacecraft Mars', matchToken: 'maven' },
   'spacecraft:cassini': { query: 'Cassini spacecraft Saturn cleanroom', matchToken: 'cassini' },
   'spacecraft:bepicolombo': { query: 'BepiColombo Mercury spacecraft', matchToken: 'bepicolombo' },
+
+  // Famous Exoplanet Systems (NASA Exoplanet Archive / artist concepts)
+  'exoplanet:proxima-b': { query: 'Proxima Centauri b exoplanet NASA', matchToken: 'proxima' },
+  'exoplanet:trappist-1': { query: 'TRAPPIST-1 planets NASA Spitzer', matchToken: 'trappist' },
+  'exoplanet:55-cancri-e': { query: '55 Cancri e lava planet NASA', matchToken: 'cancri' },
+  'exoplanet:hd-189733-b': { query: 'HD 189733 b blue exoplanet NASA', matchToken: '189733' },
+  'exoplanet:k2-18b': { query: 'K2-18b exoplanet NASA Webb', matchToken: 'k2-18' },
+  'exoplanet:kepler-186f': { query: 'Kepler-186f exoplanet NASA', matchToken: '186f' },
 };
 
 // Filter out event photos, monuments, museum exhibits, crowds, posters, or ceremonies.

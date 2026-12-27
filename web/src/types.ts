@@ -69,7 +69,9 @@ export type CameraTargetMode =
   | 'moon'
   | 'spacecraft'
   | 'planetary-asteroid'
-  | 'belt';
+  | 'belt'
+  | 'galaxy'
+  | 'exoplanet';
 
 export interface DeflectionResult {
   prevMissKm: number;

@@ -19,9 +19,11 @@ import {
   createIrregularAsteroidGeometry,
   createRadialRingGeometry,
 } from '../lib/textures';
+import { EXOPLANET_BY_ID } from '../data/exoplanets';
 import { AsteroidBelts } from './AsteroidBelts';
 import { GalacticHelix } from './GalacticHelix';
 import { MagneticField } from './MagneticField';
+import { GALAXY_CENTER, MilkyWayGalaxy } from './MilkyWayGalaxy';
 import { SpacecraftLayer } from './SpacecraftLayer';
 import type {
   Asteroid,
@@ -52,6 +54,9 @@ interface SpaceSceneProps {
   onSelectMoon: (moonId: string | null) => void;
   selectedCraftId: string | null;
   onSelectCraft: (craftId: string | null) => void;
+  selectedExoId?: string | null;
+  onSelectExo?: (exoId: string) => void;
+  galaxyForced?: boolean;
   sandbox: SandboxParams;
   sandboxHazardProb: number;
   deflected: boolean;
@@ -59,6 +64,9 @@ interface SpaceSceneProps {
   onImpactPhaseChange: (phase: 'idle' | 'approaching' | 'impacted') => void;
   cameraMode: CameraTargetMode;
   cameraTrigger: number;
+  launchTrigger: number;
+  skipIntroTrigger: number;
+  onLaunchTelemetry: (progress: number, active: boolean) => void;
 }
 
 const ATMOSPHERE_VERTEX = `
@@ -94,7 +102,7 @@ function MilkyWaySkybox() {
 
   return (
     <mesh rotation={[0.42, 0.8, 0.18]} scale={[-1, 1, 1]}>
-      <sphereGeometry args={[480, 48, 32]} />
+      <sphereGeometry args={[1950, 48, 32]} />
       <meshBasicMaterial
         map={skyTex}
         color="#c6d4f2"
@@ -1564,59 +1572,115 @@ function CameraController({
   cameraMode,
   cameraTrigger,
   viewMode,
+  launchTrigger,
+  skipIntroTrigger,
+  onLaunchTelemetry,
   selectedAsteroid,
   selectedPlanetaryAsteroid,
   selectedBodyId,
   selectedMoonId,
   selectedCraftId,
+  selectedExoId,
   bodyPositions,
   sandboxMissDistanceKm,
 }: {
   cameraMode: CameraTargetMode;
   cameraTrigger: number;
   viewMode: ViewReferenceMode;
+  launchTrigger: number;
+  skipIntroTrigger: number;
+  onLaunchTelemetry: (progress: number, active: boolean) => void;
   selectedAsteroid: Asteroid | null;
   selectedPlanetaryAsteroid: PlanetaryAsteroid | null;
   selectedBodyId: string | null;
   selectedMoonId: string | null;
   selectedCraftId: string | null;
+  selectedExoId: string | null;
   bodyPositions: React.MutableRefObject<Record<string, THREE.Vector3>>;
   sandboxMissDistanceKm: number;
 }) {
   const { camera } = useThree();
   const controlsRef = useRef<OrbitControlsImpl>(null);
-  const desiredPos = useRef(new THREE.Vector3(30, 32, 186));
-  const desiredTarget = useRef(new THREE.Vector3(-8, -16, 8));
+  const desiredPos = useRef(new THREE.Vector3(0, 62, 148));
+  const desiredTarget = useRef(new THREE.Vector3(0, 0, 0));
   const isAnimating = useRef(false);
   const introActive = useRef(true);
   const introElapsed = useRef(0);
-  const introStartPos = useMemo(() => new THREE.Vector3(22, 8.5, 28), []);
-  const introStartTarget = useMemo(() => new THREE.Vector3(8, 0, -2), []);
-  const introEndPos = useMemo(
-    () => (viewMode === 'helix' ? new THREE.Vector3(30, 32, 186) : new THREE.Vector3(0, 74, 158)),
-    [viewMode]
+  const lastReportRef = useRef(-1);
+
+  // Smooth first-person ascent curves: glowing Earth horizon -> LEO -> Lunar -> Solar System.
+  const launchPosCurve = useMemo(
+    () =>
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(EARTH_POS[0] - 2.38, 1.48, 0.92),
+        new THREE.Vector3(EARTH_POS[0] - 4.4, 3.6, 6.2),
+        new THREE.Vector3(28, 17, 46),
+        new THREE.Vector3(0, 62, 148),
+      ]),
+    []
   );
-  const introEndTarget = useMemo(
-    () => (viewMode === 'helix' ? new THREE.Vector3(-8, -16, 8) : new THREE.Vector3(0, 0, 0)),
-    [viewMode]
+  const launchTargetCurve = useMemo(
+    () =>
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(EARTH_POS[0] - 11.5, 1.85, -4.2),
+        new THREE.Vector3(EARTH_POS[0] - 2.0, 0.6, 0.0),
+        new THREE.Vector3(12, 0.5, 0.0),
+        new THREE.Vector3(0, 0, 0),
+      ]),
+    []
   );
+
   const prevTrackPos = useRef<THREE.Vector3 | null>(null);
   const trackingKey = useRef<string | null>(null);
   const firstRunRef = useRef(true);
+  const lastLaunchTrigger = useRef(launchTrigger);
+  const lastSkipTrigger = useRef(skipIntroTrigger);
+  const tempPos = useMemo(() => new THREE.Vector3(), []);
+  const tempTarget = useMemo(() => new THREE.Vector3(), []);
 
+  // Trigger or replay the 5-second Earth-to-Space launch ascent.
   useEffect(() => {
-    // Allow the smooth 2.5s cinematic landing intro to play undisturbed on initial mount.
-    if (firstRunRef.current) {
+    if (firstRunRef.current || launchTrigger !== lastLaunchTrigger.current) {
       firstRunRef.current = false;
-      camera.position.copy(introStartPos);
+      lastLaunchTrigger.current = launchTrigger;
+      introActive.current = true;
+      introElapsed.current = 0;
+      isAnimating.current = false;
+      trackingKey.current = null;
+      prevTrackPos.current = null;
+      lastReportRef.current = 0;
+      launchPosCurve.getPoint(0, camera.position);
       if (controlsRef.current) {
-        controlsRef.current.target.copy(introStartTarget);
+        launchTargetCurve.getPoint(0, controlsRef.current.target);
         controlsRef.current.update();
       }
-      return;
+      onLaunchTelemetry(0, true);
     }
+  }, [launchTrigger, camera, launchPosCurve, launchTargetCurve, onLaunchTelemetry]);
 
-    introActive.current = false;
+  // Allow skipping the intro cleanly straight into the Solar System view.
+  useEffect(() => {
+    if (skipIntroTrigger !== lastSkipTrigger.current) {
+      lastSkipTrigger.current = skipIntroTrigger;
+      introActive.current = false;
+      desiredPos.current.set(0, 62, 148);
+      desiredTarget.current.set(0, 0, 0);
+      camera.position.copy(desiredPos.current);
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(desiredTarget.current);
+        controlsRef.current.update();
+      }
+      onLaunchTelemetry(1, false);
+    }
+  }, [skipIntroTrigger, camera, onLaunchTelemetry]);
+
+  useEffect(() => {
+    if (cameraTrigger === 0) return;
+
+    if (introActive.current) {
+      introActive.current = false;
+      onLaunchTelemetry(1, false);
+    }
     const [ex, ey, ez] = EARTH_POS;
     trackingKey.current = null;
     prevTrackPos.current = null;
@@ -1627,9 +1691,24 @@ function CameraController({
         desiredPos.current.set(30, 32, 186);
       } else {
         desiredTarget.current.set(0, 0, 0);
-        desiredPos.current.set(0, 74, 158);
+        desiredPos.current.set(0, 62, 148);
       }
       isAnimating.current = true;
+    } else if (cameraMode === 'galaxy') {
+      desiredTarget.current.copy(GALAXY_CENTER).add(new THREE.Vector3(60, 0, 80));
+      desiredPos.current.copy(GALAXY_CENTER).add(new THREE.Vector3(240, 440, 560));
+      isAnimating.current = true;
+    } else if (cameraMode === 'exoplanet' && selectedExoId) {
+      const exo = EXOPLANET_BY_ID[selectedExoId];
+      if (exo) {
+        desiredTarget.current.set(...exo.position);
+        desiredPos.current.set(
+          exo.position[0] + 14,
+          exo.position[1] + 9,
+          exo.position[2] + 22
+        );
+        isAnimating.current = true;
+      }
     } else if (cameraMode === 'belt') {
       // Sweeping overview of the Main Asteroid Belt between Mars (51) and Jupiter (70)
       desiredTarget.current.set(42, 0, -40);
@@ -1732,6 +1811,7 @@ function CameraController({
     selectedBodyId,
     selectedMoonId,
     selectedCraftId,
+    selectedExoId,
     bodyPositions,
     sandboxMissDistanceKm,
   ]);
@@ -1739,15 +1819,26 @@ function CameraController({
   useFrame((_, delta) => {
     if (!controlsRef.current) return;
 
-    // One-time ~2.5s cinematic ease-out fly-out past the inner planets on initial load.
+    // Smooth ~5-second Earth-to-Space launch ascent sequence.
     if (introActive.current) {
       introElapsed.current += Math.min(delta, 0.05);
-      const u = Math.min(1, introElapsed.current / 2.5);
-      const eased = 1 - Math.pow(1 - u, 3);
-      camera.position.lerpVectors(introStartPos, introEndPos, eased);
-      controlsRef.current.target.lerpVectors(introStartTarget, introEndTarget, eased);
+      const u = Math.min(1, introElapsed.current / 5.0);
+      // Smooth easeInOutSine for natural launch acceleration into coasting orbit
+      const eased = -(Math.cos(Math.PI * u) - 1) / 2;
+      launchPosCurve.getPoint(eased, tempPos);
+      launchTargetCurve.getPoint(eased, tempTarget);
+      camera.position.copy(tempPos);
+      controlsRef.current.target.copy(tempTarget);
       controlsRef.current.update();
-      if (u >= 1) introActive.current = false;
+
+      // Throttle React HUD telemetry updates to ~20 Hz
+      if (Math.abs(u - lastReportRef.current) >= 0.04 || u >= 1) {
+        lastReportRef.current = u;
+        onLaunchTelemetry(u, u < 1);
+      }
+      if (u >= 1) {
+        introActive.current = false;
+      }
       return;
     }
 
@@ -1784,9 +1875,12 @@ function CameraController({
       enableDamping
       dampingFactor={0.06}
       minDistance={1.6}
-      maxDistance={320}
+      maxDistance={1150}
       onStart={() => {
-        introActive.current = false;
+        if (introActive.current) {
+          introActive.current = false;
+          onLaunchTelemetry(1, false);
+        }
         isAnimating.current = false;
       }}
     />
@@ -1812,6 +1906,9 @@ function SolarSystemContent({
   onSelectMoon,
   selectedCraftId,
   onSelectCraft,
+  selectedExoId = null,
+  onSelectExo,
+  galaxyForced = false,
   sandbox,
   sandboxHazardProb,
   deflected,
@@ -1819,6 +1916,9 @@ function SolarSystemContent({
   onImpactPhaseChange,
   cameraMode,
   cameraTrigger,
+  launchTrigger,
+  skipIntroTrigger,
+  onLaunchTelemetry,
 }: SpaceSceneProps) {
   const bodyPositions = useRef<Record<string, THREE.Vector3>>({});
   const planetAnglesRef = useRef<Record<string, number>>({});
@@ -1869,6 +1969,11 @@ function SolarSystemContent({
     <>
       <color attach="background" args={['#02040a']} />
       <MilkyWaySkybox />
+      <MilkyWayGalaxy
+        selectedExoId={selectedExoId}
+        onSelectExo={(id) => onSelectExo?.(id)}
+        galaxyForced={galaxyForced}
+      />
       {/* Low ambient fill so planetary & crater night sides stay genuinely dark and cinematic */}
       <ambientLight intensity={0.075} color="#7d9ac4" />
       <hemisphereLight args={['#8fb2e3', '#05080f', 0.06]} />
@@ -2009,11 +2114,15 @@ function SolarSystemContent({
         cameraMode={cameraMode}
         cameraTrigger={cameraTrigger}
         viewMode={viewMode}
+        launchTrigger={launchTrigger}
+        skipIntroTrigger={skipIntroTrigger}
+        onLaunchTelemetry={onLaunchTelemetry}
         selectedAsteroid={selectedAsteroid}
         selectedPlanetaryAsteroid={selectedPlanetaryAsteroid}
         selectedBodyId={selectedBodyId}
         selectedMoonId={selectedMoonId}
         selectedCraftId={selectedCraftId}
+        selectedExoId={selectedExoId}
         bodyPositions={bodyPositions}
         sandboxMissDistanceKm={sandbox.missDistanceKm}
       />
@@ -2025,10 +2134,10 @@ export function SpaceScene(props: SpaceSceneProps) {
   return (
     <Canvas
       camera={{
-        position: [20, 7.2, 24],
-        fov: 44,
+        position: [EARTH_POS[0] - 2.38, 1.48, 0.92],
+        fov: 52,
         near: 0.1,
-        far: 900,
+        far: 2600,
       }}
       dpr={[1, 1.75]}
       gl={{
