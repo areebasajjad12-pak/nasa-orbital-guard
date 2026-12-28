@@ -143,6 +143,7 @@ export function MilkyWayGalaxy({
   const pointsRef = useRef<THREE.Points>(null);
   const coreSpriteRef = useRef<THREE.Sprite>(null);
   const [fadeLevel, setFadeLevel] = useState(0);
+  const smoothFadeRef = useRef(0);
   const lastFadeRef = useRef(0);
 
   const glowTex = useMemo(
@@ -227,20 +228,25 @@ export function MilkyWayGalaxy({
     const camDist = camera.position.length();
     // Fade galaxy in smoothly as user zooms far past Neptune (185 -> 320 units)
     const raw = Math.min(1, Math.max(0, (camDist - 185) / 140));
-    const targetFade = galaxyForced || selectedExoId ? Math.max(raw, 0.88) : raw;
+    const goalFade = galaxyForced || selectedExoId ? Math.max(raw, 0.88) : raw;
 
-    mat.opacity = targetFade * 0.78;
+    // Lerp fade smoothly so clicking Galaxy View blossoms gently instead of popping in 1 frame.
+    const step = 1 - Math.exp(-Math.min(delta, 0.05) * 3.5);
+    smoothFadeRef.current += (goalFade - smoothFadeRef.current) * step;
+    const currentFade = smoothFadeRef.current;
+
+    mat.opacity = currentFade * 0.78;
     if (coreSpriteRef.current) {
       const sMat = coreSpriteRef.current.material as THREE.SpriteMaterial;
-      sMat.opacity = targetFade * 0.85;
+      sMat.opacity = currentFade * 0.85;
     }
     if (pointsRef.current) {
       pointsRef.current.rotation.y += delta * 0.004;
     }
 
-    if (Math.abs(targetFade - lastFadeRef.current) > 0.05) {
-      lastFadeRef.current = targetFade;
-      setFadeLevel(targetFade);
+    if (Math.abs(currentFade - lastFadeRef.current) > 0.04 || (currentFade < 0.01 && lastFadeRef.current !== 0)) {
+      lastFadeRef.current = currentFade < 0.01 ? 0 : currentFade;
+      setFadeLevel(lastFadeRef.current);
     }
   });
 

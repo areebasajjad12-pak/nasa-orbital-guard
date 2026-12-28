@@ -17,9 +17,9 @@ export interface NasaPhotoRequest {
 const CURATED_QUERIES: Record<string, { query: string; matchToken?: string }> = {
   // Planets & Sun
   'planet:sun': { query: 'SDO Sun solar ultraviolet', matchToken: 'sun' },
-  'planet:mercury': { query: 'Mercury MESSENGER global', matchToken: 'mercury' },
+  'planet:mercury': { query: 'MESSENGER Mercury crater', matchToken: 'mercury' },
   'planet:venus': { query: 'Venus Magellan radar global', matchToken: 'venus' },
-  'planet:earth': { query: 'Blue Marble Earth Apollo 17', matchToken: 'earth' },
+  'planet:earth': { query: 'Blue Marble Earth', matchToken: 'earth' },
   'planet:mars': { query: 'Mars Viking orbiter', matchToken: 'mars' },
   'planet:jupiter': { query: 'Jupiter Juno spacecraft', matchToken: 'jupiter' },
   'planet:saturn': { query: 'Saturn Cassini spacecraft', matchToken: 'saturn' },
@@ -53,17 +53,22 @@ const CURATED_QUERIES: Record<string, { query: string; matchToken?: string }> = 
   'spacecraft:bepicolombo': { query: 'BepiColombo Mercury spacecraft', matchToken: 'bepicolombo' },
 
   // Famous Exoplanet Systems (NASA Exoplanet Archive / artist concepts)
-  'exoplanet:proxima-b': { query: 'Proxima Centauri b exoplanet NASA', matchToken: 'proxima' },
+  'exoplanet:proxima-b': { query: 'Proxima Centauri', matchToken: 'centauri' },
   'exoplanet:trappist-1': { query: 'TRAPPIST-1 planets NASA Spitzer', matchToken: 'trappist' },
   'exoplanet:55-cancri-e': { query: '55 Cancri e lava planet NASA', matchToken: 'cancri' },
-  'exoplanet:hd-189733-b': { query: 'HD 189733 b blue exoplanet NASA', matchToken: '189733' },
-  'exoplanet:k2-18b': { query: 'K2-18b exoplanet NASA Webb', matchToken: 'k2-18' },
-  'exoplanet:kepler-186f': { query: 'Kepler-186f exoplanet NASA', matchToken: '186f' },
+  'exoplanet:hd-189733-b': { query: 'HD 189733', matchToken: '189733' },
+  'exoplanet:k2-18b': { query: 'K2-18b exoplanet', matchToken: 'k2-18' },
+  'exoplanet:kepler-186f': { query: 'Kepler-186f', matchToken: '186f' },
 };
 
-// Filter out event photos, monuments, museum exhibits, crowds, posters, or ceremonies.
-const EXCLUDED_WORDS_RE =
-  /\b(monument|projection|crowd|event|museum|ceremony|exhibit|parade|gala|portrait|conference|celebration|ribbon|auditorium|stage|anniversary|press|speaker|visitor|lobby|statue|plaque|logo|patch|banner|poster|concert|lecture|panel|audience|festival|screening|groundbreaking|reception|award|dinner|ribbon-cutting|selfie)\b/i;
+// Strict title blacklist for non-astronomy event/crowd/venue photos.
+const EXCLUDED_TITLE_RE =
+  /\b(monument|projection|crowd|event|museum|ceremony|exhibit|parade|gala|portrait|conference|celebration|ribbon|auditorium|stage|anniversary|press|speaker|visitor|lobby|statue|plaque|logo|patch|banner|poster|concert|lecture|panel|audience|festival|screening|groundbreaking|reception|award|dinner|ribbon-cutting|selfie|ksc-\d+)\b/i;
+
+// Event/crowd blacklist for descriptions (avoids falsely rejecting archival Blue Marble
+// photos that mention "anniversary" in historical context).
+const EXCLUDED_DESC_RE =
+  /\b(monument|projection|crowd|ceremony|parade|gala|conference|ribbon-cutting|auditorium|concert|lecture|audience|festival|screening|reception|selfie)\b/i;
 
 const FAMOUS_ASTEROID_TOKENS = [
   'bennu',
@@ -196,9 +201,8 @@ export async function fetchNasaGallery(
         const titleRaw = (meta.title ?? '').trim();
         const descRaw = (meta.description ?? '').trim();
         const haystack = `${titleRaw} ${descRaw}`.toLowerCase();
-        // Reject irrelevant event, crowd, projection, poster, or monument photos
-        // checking both title AND description.
-        if (EXCLUDED_WORDS_RE.test(titleRaw) || EXCLUDED_WORDS_RE.test(descRaw)) continue;
+        // Reject irrelevant event, crowd, projection, poster, or monument photos.
+        if (EXCLUDED_TITLE_RE.test(titleRaw) || EXCLUDED_DESC_RE.test(descRaw)) continue;
         if (token && !haystack.includes(token)) continue;
 
         const title = titleRaw || req.name;

@@ -204,6 +204,7 @@ export default function App() {
   };
 
   const handleSkipIntro = () => {
+    setLaunchState({ progress: 1, active: false });
     setSkipIntroTrigger((prev) => prev + 1);
   };
 
@@ -538,7 +539,9 @@ export default function App() {
           onSelectCraft={handleSelectCraft}
           selectedExoId={selectedExoId}
           onSelectExo={handleSelectExo}
+          onClearSelection={clearSelection}
           galaxyForced={galaxyViewActive}
+          showSandbox={false}
           sandbox={sandbox}
           sandboxHazardProb={sandboxHazardProb}
           deflected={false}
@@ -554,7 +557,7 @@ export default function App() {
 
       {/* Zero-clutter cockpit overlay */}
       <div className="hud-layer">
-        {/* Top bar: only brand mark (subtle) + tiny Explore / Ctrl+K trigger */}
+        {/* Top bar: only brand mark + minimal Galaxy View & Explore / Ctrl+K triggers */}
         <div className="top-bar">
           <div className="cockpit-brand">
             <span className="brand-dot" />
@@ -562,14 +565,25 @@ export default function App() {
           </div>
 
           {!launchState.active && (
-            <button
-              className="glass-panel explore-trigger hud-interactive"
-              onClick={() => setExploreOpen(true)}
-            >
-              <Search size={13} />
-              <span>Explore</span>
-              <kbd className="search-kbd">Ctrl K</kbd>
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                className={`glass-panel explore-trigger hud-interactive ${
+                  galaxyViewActive ? 'galaxy-active' : ''
+                }`}
+                onClick={galaxyViewActive ? handleReturnToSolar : handleOpenGalaxy}
+              >
+                <Globe size={13} />
+                <span>{galaxyViewActive ? 'Solar System' : 'Galaxy View'}</span>
+              </button>
+              <button
+                className="glass-panel explore-trigger hud-interactive"
+                onClick={() => setExploreOpen(true)}
+              >
+                <Search size={13} />
+                <span>Explore</span>
+                <kbd className="search-kbd">Ctrl K</kbd>
+              </button>
+            </div>
           )}
         </div>
 

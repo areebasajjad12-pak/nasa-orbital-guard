@@ -194,8 +194,8 @@ function CraftMarker({
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         </mesh>
 
-        {/* Recognizable composite 3D spacecraft miniature */}
-        <SpacecraftModel id={data.id} color={data.color} />
+        {/* Recognizable composite 3D spacecraft miniature; lazy-loads NASA .glb on click */}
+        <SpacecraftModel id={data.id} color={data.color} preferGlb={isSelected} />
 
         {(hovered || isSelected) && (
           <mesh rotation={[Math.PI / 2, 0, 0]}>

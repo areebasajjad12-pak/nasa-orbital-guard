@@ -1894,6 +1894,34 @@ input[type='range'].hud-slider::-webkit-slider-thumb {
   color: #ffffff;
 }
 
+.explore-trigger.galaxy-active {
+  border-color: rgba(103, 213, 240, 0.48);
+  background: rgba(14, 34, 48, 0.76);
+  color: #d4f6ff;
+}
+
+/* 1366x768 laptop responsiveness for the 4-section Inspector Card */
+@media (max-height: 820px) {
+  .inspector-card {
+    width: 332px;
+    max-height: calc(100vh - 114px);
+    padding: 12px 14px;
+  }
+  .inspector-section {
+    padding: 7px 0;
+  }
+  .inspector-title {
+    font-size: 1.05rem;
+  }
+  .inspector-a {
+    font-size: 0.74rem;
+    line-height: 1.42;
+  }
+  .inspector-card .photo-frame {
+    aspect-ratio: 16 / 9;
+  }
+}
+
 @media (max-width: 900px) {
   .kpi-grid,
   .report-split {

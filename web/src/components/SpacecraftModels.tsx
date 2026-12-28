@@ -1,4 +1,4 @@
-import { Component, Suspense, useMemo, type ReactNode } from 'react';
+import { Component, Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { getSpacecraftTextures } from '../lib/spacecraftTextures';
@@ -97,6 +97,12 @@ function ParabolicDish({
     }
     return new THREE.LatheGeometry(pts, 28);
   }, [radius, depth]);
+
+  useEffect(() => {
+    return () => {
+      geo.dispose();
+    };
+  }, [geo]);
 
   return (
     <mesh geometry={geo}>
@@ -372,11 +378,21 @@ function PrimitiveSpacecraft({ id, color }: { id: string; color: string }) {
   );
 }
 
-export function SpacecraftModel({ id, color }: { id: string; color: string }) {
+export function SpacecraftModel({
+  id,
+  color,
+  preferGlb = false,
+}: {
+  id: string;
+  color: string;
+  preferGlb?: boolean;
+}) {
   const glb = GLB_MODEL_REGISTRY[id];
   const fallback = <PrimitiveSpacecraft id={id} color={color} />;
 
-  if (glb) {
+  // Lazy-load heavy official NASA .glb models only when the spacecraft is selected
+  // or inspected closely, keeping initial load and integrated laptop GPUs fast.
+  if (glb && preferGlb) {
     return (
       <ModelErrorBoundary fallback={fallback}>
         <Suspense fallback={fallback}>

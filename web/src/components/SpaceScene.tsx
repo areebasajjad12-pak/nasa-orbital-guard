@@ -56,7 +56,9 @@ interface SpaceSceneProps {
   onSelectCraft: (craftId: string | null) => void;
   selectedExoId?: string | null;
   onSelectExo?: (exoId: string) => void;
+  onClearSelection?: () => void;
   galaxyForced?: boolean;
+  showSandbox?: boolean;
   sandbox: SandboxParams;
   sandboxHazardProb: number;
   deflected: boolean;
@@ -1643,6 +1645,20 @@ function CameraController({
     if (firstRunRef.current || launchTrigger !== lastLaunchTrigger.current) {
       firstRunRef.current = false;
       lastLaunchTrigger.current = launchTrigger;
+      // If the user already clicked Skip Intro before the scene finished mounting,
+      // stay directly in the Solar System view instead of re-entering the intro.
+      if (launchTrigger === 0 && skipIntroTrigger > 0) {
+        introActive.current = false;
+        desiredPos.current.set(0, 62, 148);
+        desiredTarget.current.set(0, 0, 0);
+        camera.position.copy(desiredPos.current);
+        if (controlsRef.current) {
+          controlsRef.current.target.copy(desiredTarget.current);
+          controlsRef.current.update();
+        }
+        onLaunchTelemetry(1, false);
+        return;
+      }
       introActive.current = true;
       introElapsed.current = 0;
       isAnimating.current = false;
@@ -1656,13 +1672,16 @@ function CameraController({
       }
       onLaunchTelemetry(0, true);
     }
-  }, [launchTrigger, camera, launchPosCurve, launchTargetCurve, onLaunchTelemetry]);
+  }, [launchTrigger, skipIntroTrigger, camera, launchPosCurve, launchTargetCurve, onLaunchTelemetry]);
 
   // Allow skipping the intro cleanly straight into the Solar System view.
   useEffect(() => {
     if (skipIntroTrigger !== lastSkipTrigger.current) {
       lastSkipTrigger.current = skipIntroTrigger;
       introActive.current = false;
+      isAnimating.current = false;
+      trackingKey.current = null;
+      prevTrackPos.current = null;
       desiredPos.current.set(0, 62, 148);
       desiredTarget.current.set(0, 0, 0);
       camera.position.copy(desiredPos.current);
@@ -1855,7 +1874,9 @@ function CameraController({
     }
 
     if (!isAnimating.current) return;
-    const t = 1 - Math.exp(-delta * 4.4);
+    // Clamp delta so frame hiccups (e.g. texture or GLB decode) never cause camera snaps.
+    const dt = Math.min(delta, 0.05);
+    const t = 1 - Math.exp(-dt * 4.2);
     camera.position.lerp(desiredPos.current, t);
     controlsRef.current.target.lerp(desiredTarget.current, t);
     controlsRef.current.update();
@@ -1909,6 +1930,7 @@ function SolarSystemContent({
   selectedExoId = null,
   onSelectExo,
   galaxyForced = false,
+  showSandbox = false,
   sandbox,
   sandboxHazardProb,
   deflected,
@@ -1978,7 +2000,7 @@ function SolarSystemContent({
       <ambientLight intensity={0.075} color="#7d9ac4" />
       <hemisphereLight args={['#8fb2e3', '#05080f', 0.06]} />
 
-      <Stars radius={270} depth={95} count={4800} factor={3.2} saturation={0.18} fade speed={0.2} />
+      <Stars radius={700} depth={220} count={4800} factor={3.2} saturation={0.18} fade speed={0.2} />
 
       <SunBody
         data={sunData}
@@ -2069,17 +2091,19 @@ function SolarSystemContent({
         />
         {showAsteroids && (
           <>
-            <SandboxAsteroid
-              sandbox={sandbox}
-              hazardProb={sandboxHazardProb}
-              deflected={deflected}
-              showLabels={layers.labels}
-              impactTrigger={impactTrigger}
-              onImpactPhaseChange={onImpactPhaseChange}
-              geometry={asteroidGeos[2]}
-              albedoMap={asteroidAlbedo}
-              bumpMap={asteroidBump}
-            />
+            {showSandbox && (
+              <SandboxAsteroid
+                sandbox={sandbox}
+                hazardProb={sandboxHazardProb}
+                deflected={deflected}
+                showLabels={layers.labels}
+                impactTrigger={impactTrigger}
+                onImpactPhaseChange={onImpactPhaseChange}
+                geometry={asteroidGeos[2]}
+                albedoMap={asteroidAlbedo}
+                bumpMap={asteroidBump}
+              />
+            )}
             {visibleAsteroids.map((neo, idx) => (
               <AsteroidMesh
                 key={`${neo.id}-${neo.close_approach_date}`}
@@ -2147,11 +2171,15 @@ export function SpaceScene(props: SpaceSceneProps) {
         preserveDrawingBuffer: true,
       }}
       onPointerMissed={() => {
-        props.onSelectAsteroid(null);
-        props.onSelectPlanetaryAsteroid(null);
-        props.onSelectBody(null);
-        props.onSelectMoon(null);
-        props.onSelectCraft(null);
+        if (props.onClearSelection) {
+          props.onClearSelection();
+        } else {
+          props.onSelectAsteroid(null);
+          props.onSelectPlanetaryAsteroid(null);
+          props.onSelectBody(null);
+          props.onSelectMoon(null);
+          props.onSelectCraft(null);
+        }
       }}
     >
       <Suspense fallback={null}>
