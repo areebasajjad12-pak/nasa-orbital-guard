@@ -8,12 +8,13 @@ export default defineConfig({
     host: true,
   },
   build: {
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 2000,
     rollupOptions: {
       output: {
-        manualChunks: {
-          three: ['three'],
-          r3f: ['@react-three/fiber', '@react-three/drei'],
+        manualChunks(id) {
+          if (id.includes('@tensorflow/')) return 'tfjs';
+          if (id.includes('node_modules/@react-three/')) return 'r3f';
+          if (id.includes('node_modules/three/')) return 'three';
         },
       },
     },

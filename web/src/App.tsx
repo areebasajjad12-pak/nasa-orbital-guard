@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Brain,
   Compass,
   Globe,
   Magnet,
@@ -13,6 +14,8 @@ import {
 } from 'lucide-react';
 import { InspectorCard, type InspectorData } from './components/InspectorCard';
 import { SpaceScene } from './components/SpaceScene';
+
+const MLAgentLab = lazy(() => import('./components/MLAgentLab'));
 import { MAJOR_MOONS, MOON_BY_ID, SPACECRAFT_BY_ID, SPACECRAFT_LIST } from './data/catalog';
 import { EXOPLANET_BY_ID, EXOPLANET_SYSTEMS } from './data/exoplanets';
 import { BODY_ORIGIN, MOON_ORIGIN, extractAsteroidDiscovery } from './data/origins';
@@ -98,6 +101,7 @@ export default function App() {
   });
 
   const [exploreOpen, setExploreOpen] = useState(false);
+  const [mlLabOpen, setMlLabOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -258,19 +262,20 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        if (mlLabOpen) setMlLabOpen(false);
         setExploreOpen((prev) => !prev);
         return;
       }
       const target = e.target as HTMLElement | null;
-      const isInput =
-        target?.tagName?.toLowerCase() === 'input' ||
-        target?.tagName?.toLowerCase() === 'textarea';
+      const tag = target?.tagName?.toLowerCase();
+      const isInput = tag === 'input' || tag === 'textarea' || tag === 'select';
       if (e.key === 'Escape') {
-        if (exploreOpen) setExploreOpen(false);
+        if (mlLabOpen) setMlLabOpen(false);
+        else if (exploreOpen) setExploreOpen(false);
         else clearSelection();
         return;
       }
-      if (isInput) return;
+      if (isInput || mlLabOpen) return;
       if (e.code === 'Space') {
         e.preventDefault();
         setIsPlaying((prev) => !prev);
@@ -282,7 +287,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [exploreOpen, clearSelection]);
+  }, [exploreOpen, mlLabOpen, clearSelection]);
 
   useEffect(() => {
     if (exploreOpen) {
@@ -748,6 +753,16 @@ export default function App() {
                 <Orbit size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                 Earth Orbit
               </button>
+              <button
+                className="filter-btn ml-lab-trigger"
+                onClick={() => {
+                  setExploreOpen(false);
+                  setMlLabOpen(true);
+                }}
+              >
+                <Brain size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                ML Agent Lab
+              </button>
             </div>
 
             <div className="search-results">
@@ -774,6 +789,19 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Lazy-loaded in-browser ML Agent Lab modal */}
+      {mlLabOpen && (
+        <Suspense
+          fallback={
+            <div className="modal-backdrop ml-backdrop">
+              <div className="glass-panel ml-loading-pill">Loading ML Agent Lab…</div>
+            </div>
+          }
+        >
+          <MLAgentLab onClose={() => setMlLabOpen(false)} />
+        </Suspense>
       )}
     </div>
   );
