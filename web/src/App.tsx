@@ -1,8 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Brain,
+  ChevronDown,
   Compass,
   Globe,
+  Home,
   Magnet,
   Orbit,
   Pause,
@@ -14,6 +16,8 @@ import {
 } from 'lucide-react';
 import { InspectorCard, type InspectorData } from './components/InspectorCard';
 import { SpaceScene } from './components/SpaceScene';
+import type { UserPlotPoint } from './components/UserDataCloud';
+import { NAV_SECTIONS, type NavSectionId } from './data/navSections';
 
 const MLAgentLab = lazy(() => import('./components/MLAgentLab'));
 import { MAJOR_MOONS, MOON_BY_ID, SPACECRAFT_BY_ID, SPACECRAFT_LIST } from './data/catalog';
@@ -101,10 +105,15 @@ export default function App() {
   });
 
   const [exploreOpen, setExploreOpen] = useState(false);
+  const [navMenuOpen, setNavMenuOpen] = useState(false);
   const [mlLabOpen, setMlLabOpen] = useState(false);
+  const [dataSourceMode, setDataSourceMode] = useState<'nasa' | 'user'>('nasa');
+  const [userPlotPoints, setUserPlotPoints] = useState<UserPlotPoint[]>([]);
+  const [selectedUserPointIdx, setSelectedUserPointIdx] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const navRef = useRef<HTMLDivElement>(null);
 
   const sandbox: SandboxParams = useMemo(
     () => ({ diameterM: 280, velocityKmh: 62000, missDistanceKm: 18000000 }),
@@ -201,6 +210,50 @@ export default function App() {
     setLaunchState({ progress, active });
   }, []);
 
+  const handleSelectNavSection = (id: NavSectionId) => {
+    setNavMenuOpen(false);
+    setExploreOpen(false);
+    if (id === 'home') {
+      setMlLabOpen(false);
+      setGalaxyViewActive(false);
+      handleReplayLaunch();
+    } else if (id === 'solar') {
+      setMlLabOpen(false);
+      if (launchState.active) handleSkipIntro();
+      handleReturnToSolar();
+    } else if (id === 'galaxy') {
+      setMlLabOpen(false);
+      if (launchState.active) handleSkipIntro();
+      handleOpenGalaxy();
+    } else if (id === 'ml-lab') {
+      if (launchState.active) handleSkipIntro();
+      clearSelection();
+      setGalaxyViewActive(false);
+      setCameraMode('solar');
+      setCameraTrigger((prev) => prev + 1);
+      setMlLabOpen(true);
+    }
+  };
+
+  const activeNavSection: NavSectionId = mlLabOpen
+    ? 'ml-lab'
+    : galaxyViewActive
+    ? 'galaxy'
+    : launchState.active
+    ? 'home'
+    : 'solar';
+
+  useEffect(() => {
+    if (!navMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        setNavMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [navMenuOpen]);
+
   const handleReplayLaunch = () => {
     clearSelection();
     setExploreOpen(false);
@@ -270,7 +323,8 @@ export default function App() {
       const tag = target?.tagName?.toLowerCase();
       const isInput = tag === 'input' || tag === 'textarea' || tag === 'select';
       if (e.key === 'Escape') {
-        if (mlLabOpen) setMlLabOpen(false);
+        if (navMenuOpen) setNavMenuOpen(false);
+        else if (mlLabOpen) setMlLabOpen(false);
         else if (exploreOpen) setExploreOpen(false);
         else clearSelection();
         return;
@@ -287,7 +341,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [exploreOpen, mlLabOpen, clearSelection]);
+  }, [exploreOpen, mlLabOpen, navMenuOpen, clearSelection]);
 
   useEffect(() => {
     if (exploreOpen) {
@@ -546,6 +600,13 @@ export default function App() {
           onSelectExo={handleSelectExo}
           onClearSelection={clearSelection}
           galaxyForced={galaxyViewActive}
+          dataSourceMode={dataSourceMode}
+          userPlotPoints={userPlotPoints}
+          selectedUserPointIdx={selectedUserPointIdx}
+          onSelectUserPoint={(idx) => {
+            setSelectedUserPointIdx(idx);
+            if (idx !== null) clearSelection();
+          }}
           showSandbox={false}
           sandbox={sandbox}
           sandboxHazardProb={sandboxHazardProb}
@@ -562,11 +623,53 @@ export default function App() {
 
       {/* Zero-clutter cockpit overlay */}
       <div className="hud-layer">
-        {/* Top bar: only brand mark + minimal Galaxy View & Explore / Ctrl+K triggers */}
+        {/* Top bar: clickable ORBITALGUARD nav dropdown + minimal Galaxy View & Explore triggers */}
         <div className="top-bar">
-          <div className="cockpit-brand">
-            <span className="brand-dot" />
-            <span>ORBITALGUARD</span>
+          <div className="nav-brand-wrap hud-interactive" ref={navRef}>
+            <button
+              className={`cockpit-brand nav-brand-btn ${navMenuOpen ? 'open' : ''}`}
+              onClick={() => setNavMenuOpen((p) => !p)}
+              aria-expanded={navMenuOpen}
+              aria-haspopup="menu"
+            >
+              <span className="brand-dot" />
+              <span>ORBITALGUARD</span>
+              <ChevronDown
+                size={13}
+                className={`nav-chevron ${navMenuOpen ? 'open' : ''}`}
+              />
+            </button>
+
+            {navMenuOpen && (
+              <div className="glass-panel nav-dropdown" role="menu">
+                {NAV_SECTIONS.map((sec) => {
+                  const isActive = activeNavSection === sec.id;
+                  const Icon =
+                    sec.id === 'home'
+                      ? Home
+                      : sec.id === 'solar'
+                      ? Orbit
+                      : sec.id === 'galaxy'
+                      ? Globe
+                      : Brain;
+                  return (
+                    <button
+                      key={sec.id}
+                      role="menuitem"
+                      className={`nav-item ${isActive ? 'active' : ''}`}
+                      onClick={() => handleSelectNavSection(sec.id)}
+                    >
+                      <Icon size={14} className="nav-item-icon" />
+                      <div className="nav-item-text">
+                        <span className="nav-item-label">{sec.label}</span>
+                        <span className="nav-item-sub">{sec.subtitle}</span>
+                      </div>
+                      {isActive && <span className="nav-active-dot" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {!launchState.active && (
@@ -595,7 +698,7 @@ export default function App() {
         {/* Middle row: ONE sleek 4-section InspectorCard on the left when anything is clicked */}
         <div className="middle-row">
           <div>
-            {inspectorData && !launchState.active && (
+            {inspectorData && !launchState.active && !mlLabOpen && (
               <InspectorCard data={inspectorData} onClose={clearSelection} />
             )}
           </div>
@@ -791,16 +894,23 @@ export default function App() {
         </div>
       )}
 
-      {/* Lazy-loaded in-browser ML Agent Lab modal */}
+      {/* Lazy-loaded split-side in-browser ML Agent Lab drawers */}
       {mlLabOpen && (
         <Suspense
           fallback={
-            <div className="modal-backdrop ml-backdrop">
+            <div className="ml-loading-corner">
               <div className="glass-panel ml-loading-pill">Loading ML Agent Lab…</div>
             </div>
           }
         >
-          <MLAgentLab onClose={() => setMlLabOpen(false)} />
+          <MLAgentLab
+            dataSourceMode={dataSourceMode}
+            onDataSourceModeChange={setDataSourceMode}
+            onPlotPointsChange={setUserPlotPoints}
+            selectedPointIdx={selectedUserPointIdx}
+            onSelectPointIdx={setSelectedUserPointIdx}
+            onClose={() => setMlLabOpen(false)}
+          />
         </Suspense>
       )}
     </div>

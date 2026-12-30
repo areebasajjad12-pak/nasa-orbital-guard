@@ -251,36 +251,59 @@ function chooseDefaultSelections(profiles: ColumnProfile[]): {
   defaultTarget: string | null;
 } {
   const numericCols = profiles.filter((p) => p.kind === 'numeric').map((p) => p.name);
-  const categoricalCols = profiles.filter((p) => p.kind === 'categorical').map((p) => p.name);
+  const viableCatProfiles = profiles.filter(
+    (p) => p.kind === 'categorical' && p.uniqueCount >= 2 && p.uniqueCount <= 15
+  );
+  const idealCatProfiles = viableCatProfiles.filter((p) => p.uniqueCount <= 10);
 
-  // Look for well-known NASA target column names first
+  // Look for well-known NASA target column names first (requiring >= 2 distinct non-null values)
   const preferredTargets = [
     'is_potentially_hazardous_asteroid',
+    'koi_disposition',
+    'koi_pdisposition',
     'habitable_zone',
     'hazardous',
+    'disposition',
     'planet_type',
     'class',
     'label',
     'target',
-    'disposition',
+    'status',
   ];
   let defaultTarget: string | null = null;
   for (const cand of preferredTargets) {
-    const match = profiles.find((p) => p.name.toLowerCase() === cand);
+    const match = profiles.find(
+      (p) => p.name.toLowerCase() === cand && p.kind !== 'id_text' && p.uniqueCount >= 2
+    );
     if (match) {
       defaultTarget = match.name;
       break;
     }
   }
-  if (!defaultTarget && categoricalCols.length > 0) {
-    defaultTarget = categoricalCols[categoricalCols.length - 1];
+
+  // Otherwise pick a viable categorical column (2–10 unique values preferred) with lowest missing count
+  if (!defaultTarget) {
+    const pool = idealCatProfiles.length > 0 ? idealCatProfiles : viableCatProfiles;
+    if (pool.length > 0) {
+      const targetHintRe = /(disposition|class|label|hazard|type|status|category|flag)/i;
+      const ranked = pool.slice().sort((a, b) => {
+        const aHint = targetHintRe.test(a.name) ? 0 : 1;
+        const bHint = targetHintRe.test(b.name) ? 0 : 1;
+        if (aHint !== bHint) return aHint - bHint;
+        if (a.missingCount !== b.missingCount) return a.missingCount - b.missingCount;
+        return a.uniqueCount - b.uniqueCount;
+      });
+      defaultTarget = ranked[0].name;
+    }
   }
 
   // Exclude obvious derived/model-prediction leakage columns from default X
   const leakageRe = /^(model_prediction|hazard_probability|pred_|predicted_)/i;
   let defaultFeatures = numericCols.filter((c) => c !== defaultTarget && !leakageRe.test(c));
   if (defaultFeatures.length === 0) {
-    defaultFeatures = categoricalCols.filter((c) => c !== defaultTarget);
+    defaultFeatures = viableCatProfiles
+      .map((p) => p.name)
+      .filter((c) => c !== defaultTarget);
   }
   return {
     defaultFeatures: defaultFeatures.slice(0, 8),

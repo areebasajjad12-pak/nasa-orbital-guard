@@ -24,6 +24,8 @@ interface ScatterPlotProps {
   yLabel: string;
   showDiagonal?: boolean;
   height?: number;
+  selectedId?: number | null;
+  onSelectPoint?: (id: number) => void;
 }
 
 function formatTick(v: number): string {
@@ -43,6 +45,8 @@ export function ScatterPlot({
   yLabel,
   showDiagonal = false,
   height = 290,
+  selectedId = null,
+  onSelectPoint,
 }: ScatterPlotProps) {
   const [hovered, setHovered] = useState<ScatterDatum | null>(null);
 
@@ -174,51 +178,59 @@ export function ScatterPlot({
         {/* Normal points */}
         {renderedData
           .filter((d) => !d.isAnomaly)
-          .map((d) => (
-            <circle
-              key={d.id}
-              cx={toX(d.x)}
-              cy={toY(d.y)}
-              r={hovered?.id === d.id ? 6 : 3.8}
-              fill={d.color}
-              fillOpacity={hovered?.id === d.id ? 1 : 0.78}
-              stroke={hovered?.id === d.id ? '#ffffff' : 'rgba(4,7,13,0.7)'}
-              strokeWidth={hovered?.id === d.id ? 1.5 : 0.6}
-              style={{ cursor: 'pointer', transition: 'r 0.1s ease' }}
-              onMouseEnter={() => setHovered(d)}
-              onMouseLeave={() => setHovered(null)}
-            />
-          ))}
+          .map((d) => {
+            const isActive = hovered?.id === d.id || selectedId === d.id;
+            return (
+              <circle
+                key={d.id}
+                cx={toX(d.x)}
+                cy={toY(d.y)}
+                r={isActive ? 6 : 3.8}
+                fill={d.color}
+                fillOpacity={isActive ? 1 : 0.78}
+                stroke={isActive ? '#ffffff' : 'rgba(4,7,13,0.7)'}
+                strokeWidth={isActive ? 1.6 : 0.6}
+                style={{ cursor: 'pointer', transition: 'r 0.1s ease' }}
+                onMouseEnter={() => setHovered(d)}
+                onMouseLeave={() => setHovered(null)}
+                onClick={() => onSelectPoint?.(d.id)}
+              />
+            );
+          })}
 
         {/* Outlier / anomaly points highlighted cleanly */}
         {renderedData
           .filter((d) => d.isAnomaly)
-          .map((d) => (
-            <g
-              key={d.id}
-              style={{ cursor: 'pointer' }}
-              onMouseEnter={() => setHovered(d)}
-              onMouseLeave={() => setHovered(null)}
-            >
-              <circle
-                cx={toX(d.x)}
-                cy={toY(d.y)}
-                r={7.5}
-                fill="none"
-                stroke="#f06558"
-                strokeWidth="1.4"
-                strokeOpacity="0.85"
-              />
-              <circle
-                cx={toX(d.x)}
-                cy={toY(d.y)}
-                r={4.2}
-                fill={d.color}
-                stroke="#ffffff"
-                strokeWidth="1"
-              />
-            </g>
-          ))}
+          .map((d) => {
+            const isActive = hovered?.id === d.id || selectedId === d.id;
+            return (
+              <g
+                key={d.id}
+                style={{ cursor: 'pointer' }}
+                onMouseEnter={() => setHovered(d)}
+                onMouseLeave={() => setHovered(null)}
+                onClick={() => onSelectPoint?.(d.id)}
+              >
+                <circle
+                  cx={toX(d.x)}
+                  cy={toY(d.y)}
+                  r={isActive ? 9 : 7.5}
+                  fill="none"
+                  stroke={selectedId === d.id ? '#ffffff' : '#f06558'}
+                  strokeWidth={isActive ? 1.9 : 1.4}
+                  strokeOpacity="0.92"
+                />
+                <circle
+                  cx={toX(d.x)}
+                  cy={toY(d.y)}
+                  r={4.2}
+                  fill={d.color}
+                  stroke="#ffffff"
+                  strokeWidth="1"
+                />
+              </g>
+            );
+          })}
 
         {/* Cluster centroids */}
         {centroids.map((c, idx) => {

@@ -341,47 +341,57 @@ export async function trainSupervisedAgent(params: {
   const batchSize = Math.max(8, Math.min(64, Math.floor(trainIdx.length / 6)));
   const history: EpochProgress[] = [];
 
-  await model.fit(xTrain, yTrain, {
-    epochs,
-    batchSize,
-    validationData: [xTest, yTest],
-    shuffle: true,
-    callbacks: {
-      onEpochEnd: async (epoch, logs) => {
-        const entry: EpochProgress = {
-          epoch: epoch + 1,
-          totalEpochs: epochs,
-          loss: Number(logs?.loss ?? 0),
-          valLoss: Number(logs?.val_loss ?? logs?.loss ?? 0),
-          metric:
-            task === 'classification'
-              ? Number(logs?.val_acc ?? logs?.val_accuracy ?? logs?.acc ?? logs?.accuracy ?? 0)
-              : undefined,
-        };
-        history.push(entry);
-        onProgress?.(entry);
-        if (shouldCancel?.()) {
-          model.stopTraining = true;
-        }
-        // Yield to React paint loop without blocking on slow/backgrounded WebGL rAF ticks
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  let testPreds: number[][];
+  let allPreds: number[][];
+  try {
+    await model.fit(xTrain, yTrain, {
+      epochs,
+      batchSize,
+      validationData: [xTest, yTest],
+      shuffle: true,
+      callbacks: {
+        onEpochEnd: async (epoch, logs) => {
+          const entry: EpochProgress = {
+            epoch: epoch + 1,
+            totalEpochs: epochs,
+            loss: Number(logs?.loss ?? 0),
+            valLoss: Number(logs?.val_loss ?? logs?.loss ?? 0),
+            metric:
+              task === 'classification'
+                ? Number(logs?.val_acc ?? logs?.val_accuracy ?? logs?.acc ?? logs?.accuracy ?? 0)
+                : undefined,
+          };
+          history.push(entry);
+          onProgress?.(entry);
+          if (shouldCancel?.()) {
+            model.stopTraining = true;
+          }
+          // Yield to React paint loop without blocking on slow/backgrounded WebGL rAF ticks
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        },
       },
-    },
-  });
+    });
 
-  // Compute predictions on test set & all rows
-  const testPredTensor = model.predict(xTest) as import('@tensorflow/tfjs').Tensor;
-  const allPredTensor = model.predict(xAll) as import('@tensorflow/tfjs').Tensor;
-  const testPreds = (await testPredTensor.array()) as number[][];
-  const allPreds = (await allPredTensor.array()) as number[][];
-
-  testPredTensor.dispose();
-  allPredTensor.dispose();
-  xTrain.dispose();
-  yTrain.dispose();
-  xTest.dispose();
-  yTest.dispose();
-  xAll.dispose();
+    // Compute predictions on test set & all rows
+    const testPredTensor = model.predict(xTest) as import('@tensorflow/tfjs').Tensor;
+    const allPredTensor = model.predict(xAll) as import('@tensorflow/tfjs').Tensor;
+    try {
+      testPreds = (await testPredTensor.array()) as number[][];
+      allPreds = (await allPredTensor.array()) as number[][];
+    } finally {
+      testPredTensor.dispose();
+      allPredTensor.dispose();
+    }
+  } catch (err) {
+    model.dispose();
+    throw err;
+  } finally {
+    xTrain.dispose();
+    yTrain.dispose();
+    xTest.dispose();
+    yTest.dispose();
+    xAll.dispose();
+  }
 
   let accuracy: number | undefined;
   let confusionMatrix: number[][] | undefined;

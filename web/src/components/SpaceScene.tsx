@@ -25,6 +25,7 @@ import { GalacticHelix } from './GalacticHelix';
 import { MagneticField } from './MagneticField';
 import { GALAXY_CENTER, MilkyWayGalaxy } from './MilkyWayGalaxy';
 import { SpacecraftLayer } from './SpacecraftLayer';
+import { UserDataCloud, type UserPlotPoint } from './UserDataCloud';
 import type {
   Asteroid,
   CameraTargetMode,
@@ -58,6 +59,10 @@ interface SpaceSceneProps {
   onSelectExo?: (exoId: string) => void;
   onClearSelection?: () => void;
   galaxyForced?: boolean;
+  dataSourceMode?: 'nasa' | 'user';
+  userPlotPoints?: UserPlotPoint[];
+  selectedUserPointIdx?: number | null;
+  onSelectUserPoint?: (idx: number | null) => void;
   showSandbox?: boolean;
   sandbox: SandboxParams;
   sandboxHazardProb: number;
@@ -1930,6 +1935,10 @@ function SolarSystemContent({
   selectedExoId = null,
   onSelectExo,
   galaxyForced = false,
+  dataSourceMode = 'nasa',
+  userPlotPoints = [],
+  selectedUserPointIdx = null,
+  onSelectUserPoint,
   showSandbox = false,
   sandbox,
   sandboxHazardProb,
@@ -1987,6 +1996,9 @@ function SolarSystemContent({
     []
   );
 
+  const showUserCloud = dataSourceMode === 'user' && userPlotPoints.length > 0;
+  const showDefaultAsteroids = showAsteroids && !showUserCloud;
+
   return (
     <>
       <color attach="background" args={['#02040a']} />
@@ -2037,7 +2049,7 @@ function SolarSystemContent({
           moons={MAJOR_MOONS.filter((m) => m.parentId === planet.id)}
           planetAsteroids={planetaryAsteroids.filter((a) => a.planet_id === planet.id)}
           showMoons={layers.moons}
-          showAsteroids={showAsteroids}
+          showAsteroids={showDefaultAsteroids}
           showMagnetic={showMagnetic}
           viewMode={viewMode}
           showLabels={layers.labels}
@@ -2075,7 +2087,7 @@ function SolarSystemContent({
       <group position={EARTH_POS}>
         <EarthSystem
           showMoons={layers.moons}
-          showAsteroids={showAsteroids}
+          showAsteroids={showDefaultAsteroids}
           showMagnetic={showMagnetic}
           showLabels={layers.labels}
           timeScale={timeScale}
@@ -2089,7 +2101,7 @@ function SolarSystemContent({
           asteroidBump={asteroidBump}
           irregularGeo={asteroidGeos[0]}
         />
-        {showAsteroids && (
+        {showDefaultAsteroids && (
           <>
             {showSandbox && (
               <SandboxAsteroid
@@ -2124,6 +2136,14 @@ function SolarSystemContent({
           </>
         )}
       </group>
+
+      {showUserCloud && (
+        <UserDataCloud
+          points={userPlotPoints}
+          selectedIndex={selectedUserPointIdx}
+          onSelect={(idx) => onSelectUserPoint?.(idx)}
+        />
+      )}
 
       <SelectionTether
         selectedAsteroid={selectedAsteroid}
@@ -2180,6 +2200,7 @@ export function SpaceScene(props: SpaceSceneProps) {
           props.onSelectMoon(null);
           props.onSelectCraft(null);
         }
+        props.onSelectUserPoint?.(null);
       }}
     >
       <Suspense fallback={null}>
