@@ -30,31 +30,37 @@ An in-browser machine-learning workspace that opens as split panels beside the 3
 ### NASA PHA-Label Classifier (Python)
 
 - **Pipeline:** fetches Near-Earth Object close approaches from NASA's NeoWs API, cleans and deduplicates them, and trains a balanced `RandomForestClassifier` (100 trees) on estimated diameter, relative velocity, and miss distance.
-- **Browser inference:** all 100 fitted trees are exported to `web/public/model.json`, so the web app scores asteroids client-side with no backend. Export parity was verified exact — **0.0 probability difference** vs. scikit-learn on all 155 dataset rows and 500 synthetic inputs.
-- **Streamlit dashboard (`app.py`):** dark UI with a PHA-label predictor (sliders for diameter/velocity/miss distance), a searchable NASA data explorer, and a model report card. The explorer honestly notes that it includes training rows.
+- **Browser inference:** all 100 fitted trees are exported to `web/public/model.json`, so the web app scores asteroids client-side with no backend. Export parity is verified exact — **0.0 probability difference** vs. scikit-learn on all 1,790 dataset rows (checked on every export; the export fails if the difference exceeds 1e-4).
+- **Streamlit dashboard (`app.py`):** dark UI with a PHA-label predictor (sliders for diameter/velocity/miss distance), a searchable NASA data explorer, and a model report card. The explorer honestly notes its scores are in-sample (the shipped model trains on all rows); cross-validated scores live in the report card.
 
 ## Model evaluation — read the counts, not just the percentages
 
-Trained on **155** unique NeoWs approaches from **2026-11-29 to 2026-12-26** (**137** safe / **18** hazardous; stratified 80/20 split, `class_weight="balanced"`, fixed seed). The held-out test set is only **31 rows, of which 4 are hazardous** — so every percentage below rests on very small counts.
+Dataset: **1,790** NeoWs close approaches from **2026-01-03 to 2027-01-01** (52 weekly windows, cached under `data/cache/` so re-fetching is resumable within DEMO_KEY limits), **1,597** safe / **193** PHA-labelled, covering **1,613** unique asteroids — 174 asteroids approach more than once.
 
-| Metric | Value |
-| --- | :---: |
-| Test accuracy | **87.1%** (27 of 31 correct) |
-| Hazardous recall | **75.0%** (3 of 4 caught, 1 missed) |
-| Hazardous precision | **50.0%** (3 of 6 predicted hazardous; 3 false positives) |
+Evaluation is **repeated stratified group K-fold cross-validation** (5 folds x 4 repeats), **grouped by asteroid ID** so the same asteroid can never sit in both train and test folds. Four contenders run on identical folds (mean +/- sd):
 
-**Confusion matrix** (rows = actual `[0, 1]`, cols = predicted `[0, 1]`):
+| Contender | Recall | Precision | F1 | Balanced acc. | PR-AUC | Accuracy | Brier |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| All-safe baseline | 0.000 | — | 0.000 | 0.500 | 0.108 | 0.892 | 0.108 |
+| Official-rule proxy* | 0.078 +/- 0.042 | 0.950 +/- 0.218 | 0.142 | 0.539 | 0.177 | 0.901 | 0.099 |
+| Logistic regression | 0.777 +/- 0.073 | 0.367 +/- 0.034 | 0.497 | 0.807 | 0.383 | 0.830 | 0.151 |
+| **Random Forest (shipped)** | **0.682 +/- 0.064** | **0.511 +/- 0.048** | **0.583** | **0.801** | **0.672** | **0.895** | **0.066** |
+| Random Forest, sigmoid-calibrated | 0.302 +/- 0.067 | 0.853 +/- 0.108 | 0.439 | 0.647 | 0.687 | 0.918 | 0.057 |
+
+\* NASA's official PHA rule is H <= 22 **and** Earth MOID <= 0.05 AU. The NeoWs feed does not expose MOID, so the proxy substitutes this approach's miss distance — which is why its recall is tiny: most PHA-labelled asteroids are not within 0.05 AU on the day they are catalogued. Its 95% precision shows the rule's size half is real signal; the forest's job is approximating the label from approach measurements, not rediscovering the rule.
+
+Pooled out-of-fold confusion matrix for the shipped forest at threshold 0.5 (rows = actual `[0, 1]`, cols = predicted `[0, 1]`):
 
 ```text
-[[24  3]
- [ 1  3]]
+[[1465  132]
+ [  57  136]]
 ```
 
-**Feature importances:** `estimated_diameter_avg_m` (59.0%), `relative_velocity_kmh` (20.6%), `miss_distance_km` (20.5%). Diameter dominating is expected: it is a close proxy for the size criterion inside NASA's PHA definition.
+That is **136 of 193** PHA-labelled approaches caught (70.5% pooled recall), **132** false positives, accuracy **89.4%** — barely above the all-safe baseline's 89.2%, which is exactly why accuracy is the wrong headline here. PR-AUC 0.672 vs the 0.108 prevalence baseline is the honest summary of ranking skill. Thresholds trade recall for precision smoothly (0.3: recall 0.886 / precision 0.422; 0.6: recall 0.611 / precision 0.590).
 
-> **The honest baseline:** because only ~11.6% of objects are hazardous, a naive model that always predicts "safe" also reaches **87.1% accuracy** while catching **0%** of hazardous objects. Class balancing trades a few false positives for 75% recall (3 of 4). One different test asteroid would move recall by 25 percentage points, so do not read these numbers as precise.
->
-> **Scores are not calibrated probabilities.** The output is a Random Forest vote fraction from 124 training rows. Even a huge, close, fast synthetic asteroid (1,000 m, 120,000 km/h, 500,000 km miss distance) scores only about 0.50. Read it as a relative model score, and be extra sceptical of inputs far outside the training range — the dashboard sliders allow values the model has never seen anything like.
+**Feature importances:** `estimated_diameter_avg_m` (65.5%), `miss_distance_km` (17.5%), `relative_velocity_kmh` (17.0%). Diameter dominating is expected: it proxies the size criterion inside NASA's PHA definition.
+
+> **Scores are not calibrated probabilities.** Out-of-fold reliability bins show the balanced forest overestimates in the mid-range: rows scored ~0.55 were PHA-labelled only ~25% of the time. Sigmoid calibration improves Brier score (0.066 -> 0.057) and PR-AUC slightly, but at threshold 0.5 its recall collapses, so the shipped score stays the raw vote fraction — read it as a relative model score, and be extra sceptical of inputs far outside the training range. Full bins, thresholds, and provenance are in `model_metrics.json`.
 
 ## Tech stack
 
@@ -94,6 +100,8 @@ streamlit run app.py
 ### Optional: refresh live NASA data and retrain
 
 ```bash
+# Fetches ~1 year of NeoWs data in cached weekly windows; resumable
+# within DEMO_KEY limits (re-run to continue, or set NASA_API_KEY).
 python fetch_data.py
 python fetch_planetary_asteroids.py
 python train_model.py
@@ -110,10 +118,11 @@ Place any `.glb` model from [NASA 3D Resources](https://science.nasa.gov/3d-reso
 .
 ├── fetch_data.py                 # NASA NeoWs API fetcher -> asteroids.csv
 ├── fetch_planetary_asteroids.py  # NASA JPL SBDB CAD fetcher -> planetary_asteroids.csv
-├── train_model.py                # Clean, split, train & save model.joblib + plots
+├── train_model.py                # Grouped-CV evaluation, train & save model.joblib + plots
 ├── export_web_data.py            # Export CSVs & RF trees to web/public/*.json
 ├── app.py                        # Streamlit dashboard
-├── requirements.txt
+├── requirements.txt              # Pinned Python dependencies
+├── tests/                        # pytest pipeline tests (CI runs these)
 └── web/                          # OrbitalGuard 3D React + Vite + Three.js app
     ├── public/
     │   ├── asteroids.json
@@ -131,9 +140,8 @@ Place any `.glb` model from [NASA 3D Resources](https://science.nasa.gov/3d-reso
 
 Known limitations, in the order they should be fixed:
 
-1. **Small evaluation.** 155 rows and 4 hazardous test cases cannot support precise metrics. Next: fetch a year or more of NeoWs data with caching, evaluate with repeated stratified cross-validation grouped by asteroid ID, and report PR-AUC, balanced accuracy, and uncertainty alongside counts.
-2. **Uncalibrated scores.** Add calibration (reliability curve / Brier score, then `CalibratedClassifierCV` once the dataset is larger) and out-of-training-range warnings in the UI.
-3. **Proxy-label ceiling.** Compare the official PHA rule, a simple logistic regression, and the Random Forest side by side, ideally with orbital elements and H/MOID fetched directly.
-4. **No tests or CI yet.** Planned: Python tests for parsing/splitting/export parity, TypeScript tests for browser inference and search, and CI running tests plus the production build on every push.
-5. **Reproducibility.** Pin dependency versions and record dataset date range, split method, seed, and library versions in `model_metrics.json`.
-6. **Mobile and accessibility.** The cockpit is mouse-first; touch targets, mobile inspector layout, reduced-motion support, and a non-3D path to every object need a dedicated pass.
+1. **Uncalibrated shipped scores.** Calibration is measured (reliability bins + Brier in `model_metrics.json`) and sigmoid calibration wins on Brier, but shipping it needs a threshold re-tune and browser-export support. Out-of-training-range warnings in the UI are still missing.
+2. **Proxy-label ceiling.** The official rule, logistic regression, and forest are now compared side by side; the remaining gap is real MOID/orbital elements, which the NeoWs feed does not expose.
+3. **TypeScript tests.** Python tests + CI (pytest, compile check, web production build) are in place; browser-inference and search unit tests are not.
+4. **Dataset freshness.** The snapshot ends 2027-01-01. `python fetch_data.py` resumes from cache and extends it; a scheduled refresh would keep it current.
+5. **Mobile and accessibility.** The cockpit is mouse-first; touch targets, mobile inspector layout, reduced-motion support, and a non-3D path to every object need a dedicated pass.

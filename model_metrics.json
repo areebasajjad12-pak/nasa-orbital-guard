@@ -1,30 +1,377 @@
 {
-  "total_rows": 155,
-  "train_rows": 124,
-  "test_rows": 31,
-  "hazardous_count": 18,
-  "non_hazardous_count": 137,
-  "accuracy": 0.8709677419354839,
-  "hazardous_recall": 0.75,
-  "hazardous_precision": 0.5,
+  "total_rows": 1790,
+  "train_rows": 1790,
+  "test_rows": 1790,
+  "hazardous_count": 193,
+  "non_hazardous_count": 1597,
+  "accuracy": 0.894413407821229,
+  "hazardous_recall": 0.7046632124352331,
+  "hazardous_precision": 0.5074626865671642,
   "confusion_matrix": [
     [
-      24,
-      3
+      1465,
+      132
     ],
     [
-      1,
-      3
+      57,
+      136
     ]
   ],
   "feature_importances": {
-    "estimated_diameter_avg_m": 0.5894924293592555,
-    "relative_velocity_kmh": 0.2054800444314065,
-    "miss_distance_km": 0.20502752620933803
+    "estimated_diameter_avg_m": 0.6554358802196977,
+    "relative_velocity_kmh": 0.16982402006986624,
+    "miss_distance_km": 0.17474009971043608
   },
   "feature_cols": [
     "estimated_diameter_avg_m",
     "relative_velocity_kmh",
     "miss_distance_km"
-  ]
+  ],
+  "evaluation": {
+    "protocol": "repeated stratified group K-fold CV, grouped by asteroid id; legacy accuracy/recall/precision/confusion_matrix are pooled out-of-fold (repeat 1) at threshold 0.5",
+    "n_splits": 5,
+    "n_repeats": 4,
+    "contenders_mean_sd": {
+      "all_safe": {
+        "accuracy": {
+          "mean": 0.8921787709497208,
+          "sd": 0.0013684300239011746
+        },
+        "balanced_accuracy": {
+          "mean": 0.5,
+          "sd": 0.0
+        },
+        "recall": {
+          "mean": 0.0,
+          "sd": 0.0
+        },
+        "precision": {
+          "mean": 0.0,
+          "sd": 0.0
+        },
+        "f1": {
+          "mean": 0.0,
+          "sd": 0.0
+        },
+        "pr_auc": {
+          "mean": 0.10782122905027933,
+          "sd": 0.0013684300239012153
+        },
+        "brier": {
+          "mean": 0.10782122905027933,
+          "sd": 0.0013684300239012153
+        }
+      },
+      "rule_proxy": {
+        "accuracy": {
+          "mean": 0.9005586592178771,
+          "sd": 0.004949733281192575
+        },
+        "balanced_accuracy": {
+          "mean": 0.538917004048583,
+          "sd": 0.02099406924334841
+        },
+        "recall": {
+          "mean": 0.07783400809716598,
+          "sd": 0.041988138486696844
+        },
+        "precision": {
+          "mean": 0.95,
+          "sd": 0.21794494717703372
+        },
+        "f1": {
+          "mean": 0.1416160715820387,
+          "sd": 0.07220028619144186
+        },
+        "pr_auc": {
+          "mean": 0.1772753488792889,
+          "sd": 0.03721383365691266
+        },
+        "brier": {
+          "mean": 0.0994413407821229,
+          "sd": 0.004949733281192557
+        }
+      },
+      "logistic": {
+        "accuracy": {
+          "mean": 0.8304469273743017,
+          "sd": 0.01863570257443678
+        },
+        "balanced_accuracy": {
+          "mean": 0.8070611463740434,
+          "sd": 0.03535655467785122
+        },
+        "recall": {
+          "mean": 0.7772267206477732,
+          "sd": 0.072919862358544
+        },
+        "precision": {
+          "mean": 0.36703257779450404,
+          "sd": 0.03399235433323304
+        },
+        "f1": {
+          "mean": 0.4974746598529435,
+          "sd": 0.04011410350368311
+        },
+        "pr_auc": {
+          "mean": 0.3828925391732857,
+          "sd": 0.06576573469159969
+        },
+        "brier": {
+          "mean": 0.1509589140861254,
+          "sd": 0.011519473787242102
+        }
+      },
+      "random_forest": {
+        "accuracy": {
+          "mean": 0.894832402234637,
+          "sd": 0.013287254705353673
+        },
+        "balanced_accuracy": {
+          "mean": 0.8013839774393029,
+          "sd": 0.033205109340557024
+        },
+        "recall": {
+          "mean": 0.6822874493927126,
+          "sd": 0.06421691448556435
+        },
+        "precision": {
+          "mean": 0.5106129453828173,
+          "sd": 0.048385864704435136
+        },
+        "f1": {
+          "mean": 0.5831173337109129,
+          "sd": 0.050108111571840794
+        },
+        "pr_auc": {
+          "mean": 0.6716067971270487,
+          "sd": 0.04886446275466457
+        },
+        "brier": {
+          "mean": 0.06595013966480447,
+          "sd": 0.006517835261535846
+        }
+      },
+      "random_forest_calibrated": {
+        "accuracy": {
+          "mean": 0.9182960893854746,
+          "sd": 0.007169308808776876
+        },
+        "balanced_accuracy": {
+          "mean": 0.6472770754275973,
+          "sd": 0.03249098744484941
+        },
+        "recall": {
+          "mean": 0.3017543859649123,
+          "sd": 0.0669968112990676
+        },
+        "precision": {
+          "mean": 0.8532622861744379,
+          "sd": 0.10785532503058881
+        },
+        "f1": {
+          "mean": 0.4393269731423789,
+          "sd": 0.0722547340826724
+        },
+        "pr_auc": {
+          "mean": 0.687324193074383,
+          "sd": 0.05686760291878916
+        },
+        "brier": {
+          "mean": 0.057391414694015375,
+          "sd": 0.0033623561660059255
+        }
+      }
+    },
+    "random_forest_oof": {
+      "accuracy": 0.894413407821229,
+      "balanced_accuracy": 0.8110041171756629,
+      "recall": 0.7046632124352331,
+      "precision": 0.5074626865671642,
+      "f1": 0.5900216919739696,
+      "pr_auc": 0.6818997308618129,
+      "brier": 0.06529117318435754
+    },
+    "calibration_bins_oof": [
+      {
+        "bin": [
+          0.0,
+          0.1
+        ],
+        "count": 1276,
+        "mean_score": 0.006920062695924763,
+        "observed_rate": 0.0023510971786833857
+      },
+      {
+        "bin": [
+          0.1,
+          0.2
+        ],
+        "count": 48,
+        "mean_score": 0.14125000000000001,
+        "observed_rate": 0.10416666666666667
+      },
+      {
+        "bin": [
+          0.2,
+          0.30000000000000004
+        ],
+        "count": 68,
+        "mean_score": 0.25499999999999995,
+        "observed_rate": 0.25
+      },
+      {
+        "bin": [
+          0.30000000000000004,
+          0.4
+        ],
+        "count": 66,
+        "mean_score": 0.35045454545454546,
+        "observed_rate": 0.22727272727272727
+      },
+      {
+        "bin": [
+          0.4,
+          0.5
+        ],
+        "count": 64,
+        "mean_score": 0.4503125,
+        "observed_rate": 0.265625
+      },
+      {
+        "bin": [
+          0.5,
+          0.6000000000000001
+        ],
+        "count": 72,
+        "mean_score": 0.547638888888889,
+        "observed_rate": 0.25
+      },
+      {
+        "bin": [
+          0.6000000000000001,
+          0.7000000000000001
+        ],
+        "count": 49,
+        "mean_score": 0.6544897959183673,
+        "observed_rate": 0.3469387755102041
+      },
+      {
+        "bin": [
+          0.7000000000000001,
+          0.8
+        ],
+        "count": 44,
+        "mean_score": 0.7431818181818183,
+        "observed_rate": 0.5681818181818182
+      },
+      {
+        "bin": [
+          0.8,
+          0.9
+        ],
+        "count": 50,
+        "mean_score": 0.8371999999999999,
+        "observed_rate": 0.6
+      },
+      {
+        "bin": [
+          0.9,
+          1.0
+        ],
+        "count": 53,
+        "mean_score": 0.9652830188679244,
+        "observed_rate": 0.8679245283018868
+      }
+    ],
+    "thresholds_oof": [
+      {
+        "threshold": 0.3,
+        "recall": 0.8860103626943006,
+        "precision": 0.4222222222222222,
+        "f1": 0.5719063545150501,
+        "confusion_matrix": [
+          [
+            1363,
+            234
+          ],
+          [
+            22,
+            171
+          ]
+        ]
+      },
+      {
+        "threshold": 0.4,
+        "recall": 0.7927461139896373,
+        "precision": 0.4608433734939759,
+        "f1": 0.5828571428571429,
+        "confusion_matrix": [
+          [
+            1418,
+            179
+          ],
+          [
+            40,
+            153
+          ]
+        ]
+      },
+      {
+        "threshold": 0.5,
+        "recall": 0.7046632124352331,
+        "precision": 0.5074626865671642,
+        "f1": 0.5900216919739696,
+        "confusion_matrix": [
+          [
+            1465,
+            132
+          ],
+          [
+            57,
+            136
+          ]
+        ]
+      },
+      {
+        "threshold": 0.6,
+        "recall": 0.6113989637305699,
+        "precision": 0.59,
+        "f1": 0.6005089058524173,
+        "confusion_matrix": [
+          [
+            1515,
+            82
+          ],
+          [
+            75,
+            118
+          ]
+        ]
+      }
+    ],
+    "rule_proxy_note": "H <= 22 and miss_distance <= 0.05 AU; NeoWs feed lacks Earth MOID, so miss distance proxies it"
+  },
+  "provenance": {
+    "source": "NASA NeoWs feed (api.nasa.gov/neo/rest/v1/feed)",
+    "fetch_range": [
+      "2026-01-03",
+      "2027-01-01"
+    ],
+    "rows": 1790,
+    "unique_asteroids": 1613,
+    "pha_rows": 193,
+    "features": [
+      "estimated_diameter_avg_m",
+      "relative_velocity_kmh",
+      "miss_distance_km"
+    ],
+    "target": "is_potentially_hazardous_asteroid (NASA PHA label)",
+    "model": "RandomForestClassifier(n_estimators=100, class_weight='balanced')",
+    "seed": 42,
+    "python": "3.12.3",
+    "scikit_learn": "1.10.0",
+    "pandas": "3.1.2",
+    "numpy": "2.6.0"
+  }
 }

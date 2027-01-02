@@ -19,3 +19,6 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# NASA fetch cache (resumable downloads)
+data/cache/
