@@ -119,7 +119,7 @@
         },
         "brier": {
           "mean": 0.1509589140861254,
-          "sd": 0.011519473787242102
+          "sd": 0.011519473787242098
         }
       },
       "random_forest": {
@@ -179,7 +179,7 @@
         },
         "brier": {
           "mean": 0.057391414694015375,
-          "sd": 0.0033623561660059255
+          "sd": 0.0033623561660059247
         }
       }
     },
@@ -369,9 +369,9 @@
     "target": "is_potentially_hazardous_asteroid (NASA PHA label)",
     "model": "RandomForestClassifier(n_estimators=100, class_weight='balanced')",
     "seed": 42,
-    "python": "3.12.3",
+    "python": "3.14.8",
     "scikit_learn": "1.10.0",
-    "pandas": "3.1.2",
-    "numpy": "2.6.0"
+    "pandas": "3.1.1",
+    "numpy": "2.5.5"
   }
 }
