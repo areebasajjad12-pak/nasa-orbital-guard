@@ -1,6 +1,9 @@
-requests
-pandas
-scikit-learn
-matplotlib
-joblib
-streamlit
+# Pinned for reproducibility (Python 3.12). model.joblib was trained with
+# these versions; scikit-learn pickles are not guaranteed across versions.
+requests==2.34.2
+pandas==3.1.2
+numpy==2.6.0
+scikit-learn==1.10.0
+matplotlib==3.11.2
+joblib==1.6.0
+streamlit==1.69.0

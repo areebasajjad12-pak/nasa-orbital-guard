@@ -85,7 +85,7 @@ def main() -> None:
     model = joblib.load(MODEL_PATH)
     metrics = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
 
-    X = df[FEATURE_COLS]
+    X = df[FEATURE_COLS].to_numpy(dtype=float)
     preds = model.predict(X)
     probas = model.predict_proba(X)[:, 1]
 
@@ -93,7 +93,7 @@ def main() -> None:
 
     # Verify exported trees match scikit-learn predictions closely.
     max_diff = 0.0
-    for idx, row in enumerate(X.to_numpy(dtype=float)):
+    for idx, row in enumerate(X):
         exported_p = predict_exported_forest(forest, row.tolist())
         max_diff = max(max_diff, abs(exported_p - float(probas[idx])))
     if max_diff > 1e-4:

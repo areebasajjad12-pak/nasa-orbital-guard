@@ -1,4 +1,4 @@
-"""Interactive Streamlit dashboard for the NASA Asteroid Hazard Predictor."""
+"""Interactive Streamlit dashboard for the OrbitalGuard PHA-label classifier."""
 
 import json
 from pathlib import Path
@@ -20,7 +20,7 @@ FEATURE_COLS = [
 ]
 
 st.set_page_config(
-    page_title="NASA Asteroid Hazard Predictor",
+    page_title="OrbitalGuard PHA-Label Classifier",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -238,15 +238,7 @@ def render_live_predictor(model) -> None:
         predict_clicked = st.button("Predict", type="primary", width="stretch")
 
         if predict_clicked:
-            sample = pd.DataFrame(
-                [
-                    {
-                        "estimated_diameter_avg_m": diameter_m,
-                        "relative_velocity_kmh": velocity_kmh,
-                        "miss_distance_km": miss_distance_km,
-                    }
-                ]
-            )
+            sample = [[diameter_m, velocity_kmh, miss_distance_km]]
             proba = model.predict_proba(sample)[0]
             pred_class = int(model.predict(sample)[0])
             st.session_state["last_prediction"] = {
@@ -315,7 +307,7 @@ def render_live_predictor(model) -> None:
 
 
 def render_data_explorer(model, df: pd.DataFrame) -> None:
-    X_all = df[FEATURE_COLS]
+    X_all = df[FEATURE_COLS].to_numpy(dtype=float)
     preds = model.predict(X_all)
     probs = model.predict_proba(X_all)[:, 1]
 
@@ -355,7 +347,7 @@ def render_data_explorer(model, df: pd.DataFrame) -> None:
         f"Showing {len(filtered)} of {len(explorer)} close approaches "
         f"(NASA Hazardous: {int(explorer['actual_int'].sum())}, "
         f"Model Flagged: {int(explorer['model_pred_int'].sum())}). "
-        "Note: includes both training and test rows — see Model Report Card for held-out test scores."
+        "Note: the shipped model trains on all rows, so explorer scores are in-sample — see Model Report Card for cross-validated scores."
     )
 
     display_df = filtered[
@@ -413,16 +405,16 @@ def render_report_card(metrics: dict) -> None:
 
     c1, c2, c3, c4 = st.columns(4, gap="medium")
     kpis = [
-        (c1, "Test Accuracy", f"{metrics['accuracy'] * 100:.1f}%", f"{metrics['test_rows']}-row held-out split"),
+        (c1, "CV Accuracy", f"{metrics['accuracy'] * 100:.1f}%", "out-of-fold, grouped by asteroid"),
         (
             c2,
-            "Hazardous Recall",
+            "PHA Recall",
             f"{metrics['hazardous_recall'] * 100:.0f}%",
-            f"{cm[1][1]} of {actual_hazard} hazardous caught",
+            f"{cm[1][1]} of {actual_hazard} PHA caught (out-of-fold)",
         ),
         (
             c3,
-            "Hazardous Precision",
+            "PHA Precision",
             f"{metrics['hazardous_precision'] * 100:.0f}%",
             f"{cm[0][1]} false positive(s)",
         ),
@@ -430,7 +422,7 @@ def render_report_card(metrics: dict) -> None:
             c4,
             "Dataset Balance",
             f"{metrics['hazardous_count']} / {metrics['total_rows']}",
-            f"{actual_safe} safe, {actual_hazard} hazardous in test",
+            f"{actual_safe} safe, {actual_hazard} PHA-label rows",
         ),
     ]
     for col, title, value, sub in kpis:
@@ -469,7 +461,7 @@ def main() -> None:
     metrics = load_metrics()
 
     st.markdown('<div class="eyebrow">NASA NeoWs / Random Forest Classifier</div>', unsafe_allow_html=True)
-    st.markdown('<h1 class="app-title">Asteroid Hazard Predictor</h1>', unsafe_allow_html=True)
+    st.markdown('<h1 class="app-title">Asteroid PHA-Label Classifier</h1>', unsafe_allow_html=True)
     st.markdown(
         '<div class="app-subtitle">Interactive hazard classification backed by real NASA Near-Earth Object observations.</div>',
         unsafe_allow_html=True,
