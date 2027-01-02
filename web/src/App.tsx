@@ -520,7 +520,7 @@ export default function App() {
         badge: a.is_potentially_hazardous_asteroid
           ? { label: 'Hazardous', tone: 'hazard' }
           : { label: 'Safe', tone: 'safe' },
-        whatIsIt: `A rocky Near-Earth Object averaging ${a.estimated_diameter_avg_m.toFixed(1)} m wide (${a.estimated_diameter_min_m.toFixed(0)}–${a.estimated_diameter_max_m.toFixed(0)} m). ML hazard score: ${(a.hazard_probability * 100).toFixed(1)}%.`,
+        whatIsIt: `A rocky Near-Earth Object averaging ${a.estimated_diameter_avg_m.toFixed(1)} m wide (${a.estimated_diameter_min_m.toFixed(0)}–${a.estimated_diameter_max_m.toFixed(0)} m). PHA-label score: ${(a.hazard_probability * 100).toFixed(1)}%.`,
         whenDiscovered: extractAsteroidDiscovery(a.name, `NASA NeoWs ID ${a.id}`),
         doingNow: `Closest pass: ${a.close_approach_date} · Miss distance: ${(a.miss_distance_km / 1_000_000).toFixed(2)}M km · Speed: ${Math.round(a.relative_velocity_kmh).toLocaleString()} km/h`,
         photoRequest: { cacheKey: `asteroid:${a.id}`, kind: 'asteroid', id: a.id, name: a.name },

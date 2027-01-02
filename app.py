@@ -287,8 +287,8 @@ def render_live_predictor(model) -> None:
         fill_class = "bar-fill-hazard" if is_hazard else "bar-fill-safe"
         display_prob = result["prob_hazard"] if is_hazard else result["prob_safe"]
         prob_caption = (
-            f"Hazardous probability: {result['prob_hazard'] * 100:.1f}% "
-            f"&nbsp;|&nbsp; Safe probability: {result['prob_safe'] * 100:.1f}%"
+            f"PHA-label score: {result['prob_hazard'] * 100:.1f}% "
+            f"&nbsp;|&nbsp; Safe-label score: {result['prob_safe'] * 100:.1f}%"
         )
 
         st.markdown(
@@ -297,7 +297,7 @@ def render_live_predictor(model) -> None:
                 <div class="panel-label">Classification Output</div>
                 <div class="{verdict_class}">{label}</div>
                 <div class="prob-value">{display_prob * 100:.1f}%</div>
-                <div class="prob-caption">Model confidence for predicted class</div>
+                <div class="prob-caption">Model score for predicted class (uncalibrated)</div>
                 <div class="bar-track">
                     <div class="{fill_class}" style="width: {max(display_prob * 100, 1.5):.1f}%;"></div>
                 </div>
